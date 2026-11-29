@@ -57,15 +57,23 @@ export interface Array3D {
  */
 function createArray3D(ptr: chfl_vector3d, length: number): Array3D {
     const start = ptr / sizes.SIZEOF_DOUBLE;
-    const buffer = lib.HEAPF64.subarray(start, start + 3 * length);
+    // WASM memory growth (from any allocation) replaces lib.HEAPF64 and
+    // detaches existing views, so re-create the view when this happens
+    let view = lib.HEAPF64.subarray(start, start + 3 * length);
+    const buffer = () => {
+        if (view.buffer !== lib.HEAPF64.buffer) {
+            view = lib.HEAPF64.subarray(start, start + 3 * length);
+        }
+        return view;
+    };
+
     const iterator = function* () {
         for (let i = 0; i < length; i++) {
-            yield buffer.subarray(3 * i, 3 * i + 3);
+            yield buffer().subarray(3 * i, 3 * i + 3);
         }
     };
 
     const object = {
-        __buffer: buffer,
         length: length,
         [Symbol.iterator]: iterator,
     };
@@ -79,7 +87,7 @@ function createArray3D(ptr: chfl_vector3d, length: number): Array3D {
                 if (!isUnsignedInteger(i)) {
                     return undefined;
                 } else {
-                    return self.__buffer.subarray(3 * i, 3 * i + 3);
+                    return buffer().subarray(3 * i, 3 * i + 3);
                 }
             }
         },
@@ -88,7 +96,7 @@ function createArray3D(ptr: chfl_vector3d, length: number): Array3D {
             if (!isUnsignedInteger(i) || value.length !== 3) {
                 return false;
             } else {
-                self.__buffer.set(value, 3 * i);
+                buffer().set(value, 3 * i);
                 return true;
             }
         },
@@ -247,7 +255,8 @@ export class Frame extends Pointer<CHFL_FRAME, never> {
      * If the frame is resized (by writing to it, calling {@link Frame.resize}
      * {@link Frame.addAtom} or {@link Frame.remove}), the array is invalidated,
      * and accessing it can produce random results, even in unrelated parts of
-     * the code
+     * the code. Individual vectors (`positions[i]`) are views into WASM memory
+     * and should not be stored: they can become empty after any allocation.
      *
      * ```typescript doctest
      * const frame = new chemfiles.Frame();
@@ -296,7 +305,8 @@ export class Frame extends Pointer<CHFL_FRAME, never> {
      * If the frame is resized (by writing to it, calling {@link Frame.resize}
      * {@link Frame.addAtom} or {@link Frame.remove}), the array is invalidated,
      * and accessing it can produce random results, even in unrelated parts of
-     * the code.
+     * the code. Individual vectors (`velocities[i]`) are views into WASM memory
+     * and should not be stored: they can become empty after any allocation.
      *
      * ```typescript doctest
      * const frame = new chemfiles.Frame();

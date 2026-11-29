@@ -192,6 +192,23 @@ describe('Frame', () => {
         frame.delete();
     });
 
+    it('keeps positions valid when WASM memory grows', () => {
+        const frame = new Frame();
+        frame.resize(10);
+        const positions = frame.positions;
+        positions[3] = [1, 2, 3];
+
+        // force WASM memory growth with a large allocation
+        const other = new Frame();
+        other.resize(2000000);
+        other.delete();
+
+        assert.arrayEqual(positions[3], [1, 2, 3]);
+        positions[4] = [4, 5, 6];
+        assert.arrayEqual(frame.positions[4], [4, 5, 6]);
+        frame.delete();
+    });
+
     it('has positions', () => {
         const frame = new Frame();
 
