@@ -4,16 +4,49 @@
   "description": "Modern library for chemistry trajectories reading and writing ",
   "main": "dist/chemfiles.js",
   "browser": "dist/chemfiles.min.js",
+  "module": "dist/chemfiles.mjs",
   "types": "dist/chemfiles.d.ts",
+  "files": [
+    "dist/chemfiles.js",
+    "dist/chemfiles.min.js",
+    "dist/chemfiles.mjs",
+    "dist/chemfiles.node.mjs",
+    "dist/chemfiles.d.ts",
+    "dist/chemfiles.d.mts",
+    "dist/chemfiles.node.d.mts"
+  ],
+  "exports": {
+    ".": {
+      "node": {
+        "import": {
+          "types": "./dist/chemfiles.node.d.mts",
+          "default": "./dist/chemfiles.node.mjs"
+        },
+        "require": {
+          "types": "./dist/chemfiles.d.ts",
+          "default": "./dist/chemfiles.js"
+        }
+      },
+      "import": {
+        "types": "./dist/chemfiles.d.mts",
+        "default": "./dist/chemfiles.mjs"
+      },
+      "types": "./dist/chemfiles.d.ts",
+      "default": "./dist/chemfiles.min.js"
+    },
+    "./package.json": "./package.json",
+    "./dist/*": "./dist/*"
+  },
   "scripts": {
     "test": "npm run build:dev && npm run test:node && npm run test:web && npm run lint",
     "test:node": "mocha --timeout 8000",
     "test:web": "karma start",
     "coverage": "nyc mocha --timeout 8000 && mv coverage/coverage-final.json coverage/coverage.json",
-    "build": "webpack --mode production && npm run build:dts",
-    "build:dev": "webpack --mode development && npm run build:dts",
+    "build": "webpack --mode production && npm run build:dts && npm run build:node-esm",
+    "build:dev": "webpack --mode development && npm run build:dts && npm run build:node-esm",
     "build:libchemfiles": "rm -rf lib && ts-node scripts/build-libchemfiles.ts",
-    "build:dts": "dts-bundle-generator dist/src/index.d.ts --out-file dist/chemfiles.d.ts",
+    "build:dts": "dts-bundle-generator dist/src/index.d.ts --out-file dist/chemfiles.d.ts && ts-node scripts/build-dts-mjs.ts",
+    "build:node-esm": "ts-node scripts/build-node-esm.ts",
     "lint": "ts-node scripts/lint.ts && eslint . && prettier --check src tests scripts",
     "docs": "typedoc src/index.ts && ts-node scripts/add-docs-css.ts"
   },

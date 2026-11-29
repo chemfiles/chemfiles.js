@@ -72,4 +72,37 @@ const web: webpack.Configuration = {
     target: 'web',
 };
 
-module.exports = [node, web];
+const esm: webpack.Configuration = {
+    ...web,
+    // the ES module entry adds a default export (the namespace object) on top
+    // of the named exports from src/index.ts
+    entry: {
+        chemfiles: './src/esm.ts',
+    },
+    experiments: {
+        outputModule: true,
+    },
+    module: {
+        rules: [
+            {
+                test: /\.ts?$/,
+                loader: 'ts-loader',
+                // ES module syntax is needed for webpack to emit real exports
+                options: {
+                    configFile: 'tsconfig-build.json',
+                    compilerOptions: { module: 'esnext', moduleResolution: 'node' },
+                },
+            },
+        ],
+    },
+    output: {
+        filename: '[name].mjs',
+        library: {
+            type: 'module',
+        },
+        module: true,
+        path: path.resolve(__dirname, 'dist'),
+    },
+};
+
+module.exports = [node, web, esm];

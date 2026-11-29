@@ -11,6 +11,10 @@ The bindings now track the development version of the chemfiles C++ library
   code is now compiled the first time `ready()` is called, not when the module
   is imported. Exceptions thrown by queued callbacks are logged, and the other
   callbacks still run. A failed load is retried by the next `ready()` call.
+- ES module builds are available in `dist/chemfiles.mjs` (bundlers and browsers)
+  and `dist/chemfiles.node.mjs` (node). Both have a default export as well as
+  named exports. `package.json` has `module` and `exports` fields to select
+  them. In node, `require` and `import` share one WASM instance.
 
 ### Breaking changes
 
@@ -34,6 +38,9 @@ The bindings now track the development version of the chemfiles C++ library
   loading, instead of `undefined`. Accessing a property before `ready()` throws.
   Since they are constant bindings forwarding to the loaded module, they also
   work from ES module bundles.
+- The `exports` map only allows the package entry points,
+  `chemfiles/package.json` and `chemfiles/dist/*`. Other deep imports no longer
+  resolve.
 
 ### Fixes
 
