@@ -73,7 +73,7 @@ export declare const CHFL_CELL_TRICLINIC: chfl_cellshape;
 export declare const CHFL_CELL_INFINITE: chfl_cellshape;
 
 export interface ChemfilesModule extends EmscriptenModule {
-    // 'chfl_version' at types.h:150
+    // 'chfl_version' at types.h:157
     _chfl_version(): c_char_ptr;
     // 'chfl_last_error' at misc.h:23
     _chfl_last_error(): c_char_ptr;
@@ -81,11 +81,11 @@ export interface ChemfilesModule extends EmscriptenModule {
     _chfl_clear_errors(): chfl_status;
     // 'chfl_set_warning_callback' at misc.h:42
     _chfl_set_warning_callback(callback: number): chfl_status;
-    // 'chfl_formats_list' at misc.h:71
+    // 'chfl_formats_list' at misc.h:55
     _chfl_formats_list(metadata: chfl_format_metadata_ptr, count: c_uint64_ptr): chfl_status;
-    // 'chfl_guess_format' at misc.h:93
+    // 'chfl_guess_format' at misc.h:82
     _chfl_guess_format(path: c_char_ptr, format: c_char_ptr, buffsize_lo: number, buffsize_hi: number): chfl_status;
-    // 'chfl_free' at misc.h:102
+    // 'chfl_free' at misc.h:91
     _chfl_free(object: CHFL_PTR): void;
     // 'chfl_property_bool' at property.h:37
     _chfl_property_bool(value: c_bool): CHFL_PROPERTY;
@@ -318,7 +318,7 @@ export interface ChemfilesModule extends EmscriptenModule {
     // 'chfl_trajectory_read' at trajectory.h:98
     _chfl_trajectory_read(trajectory: CHFL_TRAJECTORY, frame: CHFL_FRAME): chfl_status;
     // 'chfl_trajectory_read_at' at trajectory.h:110
-    _chfl_trajectory_read_at(trajectory: CHFL_TRAJECTORY, index_lo: number, index_hi: number, frame: CHFL_FRAME): chfl_status;
+    _chfl_trajectory_read_at(trajectory: CHFL_TRAJECTORY, step_lo: number, step_hi: number, frame: CHFL_FRAME): chfl_status;
     // 'chfl_trajectory_write' at trajectory.h:119
     _chfl_trajectory_write(trajectory: CHFL_TRAJECTORY, frame: CHFL_FRAME): chfl_status;
     // 'chfl_trajectory_set_topology' at trajectory.h:130
@@ -329,9 +329,9 @@ export interface ChemfilesModule extends EmscriptenModule {
     _chfl_trajectory_set_cell(trajectory: CHFL_TRAJECTORY, cell: CHFL_CELL): chfl_status;
     // 'chfl_trajectory_size' at trajectory.h:163
     _chfl_trajectory_size(trajectory: CHFL_TRAJECTORY, size: c_uint64_ptr): chfl_status;
-    // 'chfl_trajectory_memory_buffer' at trajectory.h:178
+    // 'chfl_trajectory_memory_buffer' at trajectory.h:177
     _chfl_trajectory_memory_buffer(trajectory: CHFL_TRAJECTORY, data: c_char_ptr_ptr, size: c_uint64_ptr): chfl_status;
-    // 'chfl_trajectory_close' at trajectory.h:188
+    // 'chfl_trajectory_close' at trajectory.h:187
     _chfl_trajectory_close(trajectory: CHFL_TRAJECTORY): void;
     // 'chfl_selection' at selection.h:24
     _chfl_selection(selection: c_char_ptr): CHFL_SELECTION;
