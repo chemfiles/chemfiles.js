@@ -30,9 +30,9 @@ describe('Selection', () => {
 
     it('can select atoms in large frames', () => {
         const frame = new Frame();
-        frame.resize(50000);
+        frame.resize(200000);
         const selection = new Selection('all');
-        assert.equal(selection.evaluate(frame).length, 50000);
+        assert.equal(selection.evaluate(frame).length, 200000);
         selection.delete();
         frame.delete();
     });

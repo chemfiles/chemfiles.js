@@ -33,7 +33,11 @@ npm run build
 
 The bundled code is written to `dist/`: `dist/chemfiles.js` for node,
 `dist/chemfiles.min.js` for browsers and `dist/chemfiles.d.ts` for the
-TypeScript declarations.
+TypeScript declarations. You can then install it in your own project with:
+
+```bash
+npm install /path/to/chemfiles.js
+```
 
 ### Re-building the WASM code
 

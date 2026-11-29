@@ -6,7 +6,9 @@ import { Trajectory } from './trajectory';
 const IS_NODE =
     typeof process === 'object' &&
     typeof process.versions === 'object' &&
-    typeof process.versions.node === 'string';
+    typeof process.versions.node === 'string' &&
+    // electron renderer processes use the web version of emscripten code
+    (process as { type?: string }).type !== 'renderer';
 
 let PREFIX: string;
 if (!IS_NODE) {

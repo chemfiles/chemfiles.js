@@ -111,6 +111,21 @@ describe('Topology', () => {
         topology.delete();
     });
 
+    it('can get bonds/angles/dihedrals in large topologies', () => {
+        const topology = new Topology();
+        topology.resize(200000);
+        for (let i = 0; i < 199999; i++) {
+            topology.addBond(i, i + 1);
+        }
+
+        assert.equal(topology.bonds.length, 199999);
+        assert.equal(topology.angles.length, 199998);
+        assert.equal(topology.dihedrals.length, 199997);
+        assert.equal(topology.bondOrders.length, 199999);
+
+        topology.delete();
+    });
+
     it('contains residues', () => {
         const topology = new Topology();
         topology.resize(7);

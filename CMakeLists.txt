@@ -68,8 +68,9 @@ target_link_libraries(libchemfiles chemfiles)
 set(LIBCHEMFILES_LINKER_FLAGS "${LIBCHEMFILES_LINKER_FLAGS} -s EXPORT_NAME='loadChemfiles'")
 set(LIBCHEMFILES_LINKER_FLAGS "${LIBCHEMFILES_LINKER_FLAGS} -s NODERAWFS=1 -s MODULARIZE=1 -s EXIT_RUNTIME=1")
 set(LIBCHEMFILES_LINKER_FLAGS "${LIBCHEMFILES_LINKER_FLAGS} -s WASM_BIGINT=0")
-# results arrays (selection matches, bonds, ...) are allocated on the stack,
-# use the same stack size as emscripten < 3.1.27 (the default is now 64KiB)
+# use the same stack size as emscripten < 3.1.27 (the default is now 64KiB).
+# Large result arrays (selection matches, bonds, ...) are allocated on the heap
+# by the TypeScript code (see src/stack.ts)
 set(LIBCHEMFILES_LINKER_FLAGS "${LIBCHEMFILES_LINKER_FLAGS} -s STACK_SIZE=5MB")
 set(LIBCHEMFILES_LINKER_FLAGS "${LIBCHEMFILES_LINKER_FLAGS} --minify 0")
 

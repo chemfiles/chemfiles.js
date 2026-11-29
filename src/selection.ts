@@ -1,5 +1,5 @@
 import { SIZEOF_CHFL_MATCH, SIZEOF_UINT64_T } from '../lib/wasm-sizes';
-import { CHFL_SELECTION, c_uint64_ptr, chfl_match_ptr } from './libchemfiles';
+import { CHFL_SELECTION, c_uint64_ptr } from './libchemfiles';
 import { lib } from './misc';
 
 import { Pointer } from './c_ptr';
@@ -156,12 +156,12 @@ export class Selection extends Pointer<CHFL_SELECTION, never> {
             check(lib._chfl_selection_evaluate(this.ptr, frame.const_ptr, countRef.ptr));
             const count = getValue(countRef);
 
-            const matches = lib.stackAlloc(count * SIZEOF_CHFL_MATCH);
-            check(lib._chfl_selection_matches(this.const_ptr, matches as chfl_match_ptr, count, 0));
+            const matches = stackAlloc('chfl_match[]', { count });
+            check(lib._chfl_selection_matches(this.const_ptr, matches.ptr, count, 0));
 
             const selectionSize = this.size;
             const results = [];
-            let ptr = matches;
+            let ptr = matches.ptr as number;
             for (let i = 0; i < count; i++) {
                 // skip the chfl_match.size field
                 // eslint-disable-next-line @typescript-eslint/restrict-plus-operands
