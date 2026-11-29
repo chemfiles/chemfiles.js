@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 
-import { FS, ready } from './misc';
+import { FS } from './misc';
 import { Trajectory } from './trajectory';
 
 const IS_NODE =
@@ -14,7 +14,6 @@ let PREFIX: string;
 if (!IS_NODE) {
     // browsers and web workers use the in-memory filesystem
     PREFIX = '/chemfiles';
-    ready(() => FS.mkdir(PREFIX));
 } else {
     // eslint-disable-next-line
     const os = require('os');
@@ -33,6 +32,10 @@ function randomName(len: number): string {
 }
 
 function normalizePath(path: string): string {
+    if (!IS_NODE && !FS.analyzePath(PREFIX).exists) {
+        FS.mkdir(PREFIX);
+    }
+
     if (path === '') {
         do {
             // find a new name, avoiding collisions

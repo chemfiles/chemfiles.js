@@ -34,7 +34,10 @@
       "source-map-support/register"
     ],
     "recursive": true,
-    "spec": "tests/*.ts"
+    "spec": [
+      "tests/*.ts",
+      "tests/node/*.ts"
+    ]
   },
   "nyc": {
     "include": [

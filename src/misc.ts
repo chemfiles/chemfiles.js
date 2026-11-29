@@ -83,32 +83,115 @@ function actualCallback(message: c_char_ptr): void {
     }
 }
 
-function __setupWarningCallback() {
-    // register 'actualCallback' as the warning callback so that a single
-    // function is registered.
-    //
-    // The signature is set to v for 'return void' and i for 'parameter is an
-    // integer'. It will actually be a 'const char*', but this should have the
-    // same size as a 32-bit integer.
-    check(lib._chfl_set_warning_callback(lib.addFunction(actualCallback, 'vi')));
+// Register 'actualCallback' as the warning callback of a freshly loaded
+// instance, before the instance is published as `lib`.
+//
+// The signature is set to v for 'return void' and i for 'parameter is an
+// integer'. It will actually be a 'const char*', but this should have the
+// same size as a 32-bit integer.
+function setupWarningCallback(instance: ChemfilesModule): void {
+    check(instance._chfl_set_warning_callback(instance.addFunction(actualCallback, 'vi')));
 }
 
-// eslint-disable-next-line @typescript-eslint/no-empty-function
 const READY_CALLBACKS: Array<() => void> = [];
 let IS_READY = false;
 
+let READY_PROMISE: Promise<void> | undefined;
+
+// emscripten filesystem, only set once the WASM code is loaded
+let LOADED_FS: FileSystem | undefined;
+
+/** Call the callbacks queued by `ready`, logging the exceptions they throw. */
+function runReadyCallbacks(): void {
+    // a callback may queue more callbacks, so check the length on each step
+    for (let i = 0; i < READY_CALLBACKS.length; i++) {
+        try {
+            READY_CALLBACKS[i]();
+        } catch (error) {
+            // eslint-disable-next-line no-console
+            console.error('[chemfiles] exception in ready() callback:', error);
+        }
+    }
+    READY_CALLBACKS.length = 0;
+}
+
 /**
- * Call the given `callback` as soon as chemfiles code finishes loading, or
- * immediately if chemfiles is already loaded.
+ * Load the chemfiles WASM code, and call the given `callback` as soon as it
+ * is ready, or immediately if chemfiles is already loaded.
+ *
+ * Without a callback, this returns a promise resolving once chemfiles is
+ * loaded, which can be used with `await`:
+ *
+ * ```typescript
+ * await chemfiles.ready();
+ * const trajectory = new chemfiles.Trajectory('filename.xyz');
+ * // [...]
+ * trajectory.close();
+ * ```
+ *
+ * With a callback, this returns nothing. The callback is called once chemfiles
+ * is loaded, or synchronously if it already is. When called after loading, an
+ * exception thrown by the callback propagates to the caller of `ready`. When
+ * the callback was queued while loading, an exception is logged to the console
+ * and the remaining callbacks still run.
+ *
+ * The WASM code is compiled and instantiated the first time `ready` is called.
+ * The WASM bytes are embedded in the JavaScript file, so downloading the
+ * library is not lazy: only the compilation/instantiation is. If loading fails,
+ * the error is logged, the promise returned to `ready()` callers is rejected,
+ * and a later call to `ready` tries to load the library again.
+ *
+ * @param callback optional function to call once chemfiles is loaded
+ * @returns a promise resolving once chemfiles is loaded, when no callback is
+ *          given
  */
-export function ready(callback: () => void): void {
-    if (IS_READY) {
-        // directly call the callback
-        callback();
-    } else {
-        // register it to be called below
+export function ready(callback: () => void): void;
+export function ready(): Promise<void>;
+export function ready(callback?: () => void): Promise<void> | void {
+    if (callback !== undefined) {
+        if (IS_READY) {
+            // chemfiles is already loaded, call the callback directly
+            callback();
+            return;
+        }
+        // register it to be called once loaded
         READY_CALLBACKS.push(callback);
     }
+
+    if (READY_PROMISE === undefined) {
+        READY_PROMISE = loadChemfiles()
+            .then((new_instance) => {
+                // do everything that can fail on the new instance before
+                // publishing it, so that a failure leaves `lib` and `FS` unset
+                setupWarningCallback(new_instance);
+
+                lib = new_instance;
+                // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+                LOADED_FS = new_instance.FS;
+
+                // set IS_READY before running the callbacks, so that callbacks
+                // calling `ready` are called directly
+                IS_READY = true;
+                runReadyCallbacks();
+            })
+            .catch((err: string) => {
+                // eslint-disable-next-line no-console
+                console.error(`failed to load WASM: ${err}`);
+                // allow a later call to `ready` to retry loading
+                READY_PROMISE = undefined;
+                throw err;
+            });
+    }
+
+    if (callback !== undefined) {
+        // Callers that only pass a callback do not await the promise. Mark its
+        // rejection as handled to avoid an unhandled rejection on top of the
+        // error already logged above.
+        READY_PROMISE.catch(() => undefined);
+        return;
+    }
+
+    return READY_PROMISE;
 }
 
 /** `FormatMetadata` contains metadata associated with one format */
@@ -280,27 +363,81 @@ export function guessFormat(filename: string): string {
 export let lib: ChemfilesModule;
 
 /**
+ * Create a stable object forwarding all operations to the object returned by
+ * `current`, which returns `undefined` until chemfiles is loaded.
+ *
+ * The returned object is created once, so it can be exported as a constant
+ * binding. Reading a property before loading throws, while `in`,
+ * `Object.keys` and `Object.getOwnPropertyDescriptor` behave as if the object
+ * was empty.
+ */
+function forwardingProxy<T extends object>(current: () => T | undefined): T {
+    const loaded = (): T => {
+        const object = current();
+        if (object === undefined) {
+            throw new Error('chemfiles is not loaded yet, call `ready()` first');
+        }
+        return object;
+    };
+
+    return new Proxy({} as T, {
+        defineProperty: (_target, key, descriptor: PropertyDescriptor): boolean => {
+            const object = loaded();
+            // The empty proxy target cannot report non-configurable properties,
+            // so refuse them before defining anything. `configurable` defaults
+            // to false for new properties.
+            const existing = Reflect.getOwnPropertyDescriptor(object, key);
+            const configurable = descriptor.configurable ?? existing?.configurable ?? false;
+            if (!configurable) {
+                return false;
+            }
+            return Reflect.defineProperty(object, key, descriptor);
+        },
+        deleteProperty: (_target, key): boolean => Reflect.deleteProperty(loaded(), key),
+        get: (_target, key): unknown => Reflect.get(loaded(), key) as unknown,
+        getOwnPropertyDescriptor: (_target, key): PropertyDescriptor | undefined => {
+            const object = current();
+            const descriptor =
+                object === undefined ? undefined : Reflect.getOwnPropertyDescriptor(object, key);
+            // The proxy target is an empty object, so the proxy invariants
+            // forbid reporting non-configurable properties. Report all
+            // properties as configurable instead.
+            if (descriptor !== undefined) {
+                descriptor.configurable = true;
+            }
+            return descriptor;
+        },
+        getPrototypeOf: (): object | null => {
+            const object = current();
+            return object === undefined ? Object.prototype : Reflect.getPrototypeOf(object);
+        },
+        has: (_target, key): boolean => {
+            const object = current();
+            return object !== undefined && Reflect.has(object, key);
+        },
+        // the proxy target is always extensible, so the proxy cannot be frozen
+        isExtensible: (): boolean => true,
+        ownKeys: (): Array<string | symbol> => {
+            const object = current();
+            return object === undefined ? [] : Reflect.ownKeys(object);
+        },
+        preventExtensions: (): boolean => false,
+        set: (_target, key, value): boolean => Reflect.set(loaded(), key, value),
+        setPrototypeOf: (): boolean => false,
+    });
+}
+
+/**
  * Re-export of the filesystem namespace from Emscripten.
  *
  * This should not be needed for the majority of users. See
  * https://emscripten.org/docs/api_reference/Filesystem-API.html
  * for the corresponding documentation.
+ *
+ * This is a stable export forwarding to the Emscripten filesystem once
+ * chemfiles is loaded (see {@link ready}). Accessing a property before that
+ * throws. It is a constant binding, so it is also usable from ES module
+ * consumers before `ready()` resolves. Methods are returned unbound, with a
+ * stable identity: `FS.readFile === FS.readFile`.
  */
-export let FS: FileSystem;
-
-loadChemfiles()
-    .then((new_instance) => {
-        lib = new_instance;
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-        FS = new_instance.FS;
-
-        __setupWarningCallback();
-        for (const callback of READY_CALLBACKS) {
-            callback();
-        }
-        IS_READY = true;
-    })
-    .catch((err: string) => {
-        // eslint-disable-next-line no-console
-        console.error(`failed to load WASM: ${err}`);
-    });
+export const FS: FileSystem = forwardingProxy(() => LOADED_FS);

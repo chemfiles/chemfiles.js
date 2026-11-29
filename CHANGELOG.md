@@ -5,6 +5,13 @@
 The bindings now track the development version of the chemfiles C++ library
 (after 0.11.0-rc1).
 
+### Added
+
+- `ready()` can be awaited: without a callback, it returns a Promise. The WASM
+  code is now compiled the first time `ready()` is called, not when the module
+  is imported. Exceptions thrown by queued callbacks are logged, and the other
+  callbacks still run. A failed load is retried by the next `ready()` call.
+
 ### Breaking changes
 
 - `Frame.step` was renamed to `Frame.index`. This is always the index of the
@@ -20,6 +27,11 @@ The bindings now track the development version of the chemfiles C++ library
 - Atom, residue and frame properties are now returned sorted by name.
 - Functions taking an index or a size now throw when given values larger than
   `2^32 - 1`, instead of silently truncating them.
+- The WASM code is no longer loaded when the module is imported. Call
+  `ready()` (or `await chemfiles.ready()`) before using chemfiles. Code that
+  waited for loading in another way no longer works.
+- `FS` is a proxy object that exists before loading, instead of `undefined`.
+  Accessing a property before `ready()` throws.
 
 ### Fixes
 
