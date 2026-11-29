@@ -7,6 +7,11 @@ The bindings now track the development version of the chemfiles C++ library
 
 ### Added
 
+- `BlobReader` reads a `File` or `Blob` inside a web worker without copying it
+  into memory. Chemfiles reads the parts of the file it needs on demand, through
+  Emscripten's `WORKERFS`. It is meant for files too large to copy: for files
+  that fit in memory, `MemoryReader` is faster. Close it with `close()`, and do
+  not modify the file while it is open.
 - `ready()` can be awaited: without a callback, it returns a Promise. The WASM
   code is now compiled the first time `ready()` is called, not when the module
   is imported. Exceptions thrown by queued callbacks are logged, and the other

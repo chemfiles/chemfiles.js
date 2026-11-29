@@ -6,6 +6,7 @@ type LLVMType = 'i8' | 'i16' | 'i32' | 'float' | 'double' | '*';
 
 export interface EmscriptenModule {
     FS: FileSystem;
+    WORKERFS: FileSystemType;
 
     HEAP8: Int8Array;
     HEAP16: Int16Array;

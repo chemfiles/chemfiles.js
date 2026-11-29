@@ -78,7 +78,8 @@ set(LIBCHEMFILES_LINKER_FLAGS "${LIBCHEMFILES_LINKER_FLAGS} -s EXPORTED_FUNCTION
 set(LIBCHEMFILES_LINKER_FLAGS "${LIBCHEMFILES_LINKER_FLAGS} -s EXPORTED_RUNTIME_METHODS=\"[${EXPORTED_RUNTIME_METHODS}]\"")
 
 set_target_properties(libchemfiles PROPERTIES LINK_FLAGS "${LIBCHEMFILES_LINKER_FLAGS}")
-target_link_libraries(libchemfiles nodefs.js)
+# WORKERFS allows reading File/Blob objects without copying them in web workers
+target_link_libraries(libchemfiles nodefs.js workerfs.js)
 
 # Helper executable for getting size of chemfiles types
 add_executable(sizeof src/libchemfiles/sizeof.cpp)

@@ -26,11 +26,18 @@ module.exports = (config: any) => {
             },
         },
         exclude: ['tests/doc.ts'],
-        files: [{ pattern: 'tests/data/*', included: false, served: true }, 'tests/*.ts'],
+        files: [
+            { pattern: 'tests/data/*', included: false, served: true },
+            { pattern: 'tests/worker/*', included: false, served: true },
+            { pattern: 'dist/*', included: false, served: true },
+            'tests/*.ts',
+        ],
         frameworks: ['webpack', 'mocha', 'detectBrowsers'],
         preprocessors: {
             'tests/*.ts': ['webpack'],
         },
+        // module workers need a JavaScript MIME type for .mjs files
+        mime: { 'text/javascript': ['mjs'] },
         reporters: ['progress'],
         singleRun: true,
 
