@@ -152,37 +152,40 @@ export class Frame extends Pointer<CHFL_FRAME, never> {
     }
 
     /**
-     * Get the step of this {@link Frame}, i.e. the frame number in the
-     * trajectory.
+     * Get the index of this {@link Frame}, i.e. the frame number in the
+     * trajectory file it was read from.
+     *
+     * The simulation step (if any) is not stored in the index: it is available
+     * in the `simulation_step` property of the frame instead.
      *
      * ```typescript doctest
      * const frame = new chemfiles.Frame();
-     * assert.equal(frame.step, 0);
+     * assert.equal(frame.index, 0);
      * frame.delete();
      * ```
      */
-    get step(): number {
+    get index(): number {
         return stackAutoclean(() => {
             const value = stackAlloc('uint64_t');
-            check(lib._chfl_frame_step(this.const_ptr, value.ptr));
+            check(lib._chfl_frame_index(this.const_ptr, value.ptr));
             return getValue(value);
         });
     }
 
     /**
-     * Set the step of this {@link Frame} to the given `value`.
+     * Set the index of this {@link Frame} to the given `value`.
      *
      * ```typescript doctest
      * const frame = new chemfiles.Frame();
-     * frame.step = 42
-     * assert.equal(frame.step, 42);
+     * frame.index = 42;
+     * assert.equal(frame.index, 42);
      * frame.delete();
      * ```
-     * @param  value new value for this frame step
+     * @param  value new value for this frame index
      */
-    set step(value: number) {
-        assert(isUnsignedInteger(value), 'step value should be a positive integer');
-        check(lib._chfl_frame_set_step(this.ptr, value, 0));
+    set index(value: number) {
+        assert(isUnsignedInteger(value), 'index value should be a positive integer');
+        check(lib._chfl_frame_set_index(this.ptr, value, 0));
     }
 
     /**
@@ -570,8 +573,8 @@ export class Frame extends Pointer<CHFL_FRAME, never> {
      * The bonds are guessed using a distance-based algorithm, and then angles
      * and dihedrals are guessed from the bonds. The distance criterion uses the
      * Van der Waals radii of the atoms. If this information is missing for a
-     * specific atoms, one can use {@link addConfiguration | configuration}
-     * files to provide it.
+     * specific atom, set the atom type to a value chemfiles knows about (such
+     * as an element symbol) so that the radius can be looked up.
      *
      * ```typescript doctest
      * const frame = new chemfiles.Frame();
@@ -942,7 +945,7 @@ export class Frame extends Pointer<CHFL_FRAME, never> {
      * frame.set('number', 3);
      * frame.set('string', 'val');
      *
-     * assert.deepEqual(frame.properties(), ['string', 'number'])
+     * assert.deepEqual(frame.properties(), ['number', 'string'])
      * frame.delete();
      * ```
      *

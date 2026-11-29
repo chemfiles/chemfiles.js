@@ -24,9 +24,11 @@ import { Matrix3, Vector3D, assert, isMatrix3, isVector3D } from './utils';
  */
 export function stackAutoclean<T>(callback: () => T): T {
     const position = lib.stackSave();
-    const value = callback();
-    lib.stackRestore(position);
-    return value;
+    try {
+        return callback();
+    } finally {
+        lib.stackRestore(position);
+    }
 }
 
 /**
@@ -162,6 +164,25 @@ assert(sizes.SIZEOF_CHFL_PROPERTY_KIND === 4, 'sizeof(chfl_property_kind) must b
 assert(sizes.SIZEOF_CHFL_CELLSHAPE === 4, 'sizeof(chfl_cellshape) must be 4 in WASM');
 assert(sizes.SIZEOF_CHFL_BOND_ORDER === 4, 'sizeof(chfl_bond_order) must be 4 in WASM');
 
+/**
+ * Read a 64-bit unsigned integer stored at the byte address `ptr` in WASM
+ * memory. The value is reconstructed from its two 32-bit halves, so that no
+ * BigInt is needed. Values above `2^53` lose precision.
+ */
+function readUint64(ptr: number): number {
+    const index = ptr >>> 2;
+    return lib.HEAPU32[index] + lib.HEAPU32[index + 1] * 4294967296;
+}
+
+/**
+ * Read a 64-bit signed integer stored at the byte address `ptr` in WASM
+ * memory. The low word is read unsigned, the high word signed.
+ */
+function readInt64(ptr: number): number {
+    const index = ptr >>> 2;
+    return lib.HEAPU32[index] + lib.HEAP32[index + 1] * 4294967296;
+}
+
 export function getValue<T extends keyof TypeMap>(
     ref: Ref<T>,
     opts: { count?: number } = {}
@@ -181,7 +202,7 @@ export function getValue<T extends keyof TypeMap>(
         } else if (ref.type === 'uint64_t[]') {
             const values = [];
             for (let i = 0; i < opts.count; i++) {
-                values.push(lib.getValue(current, 'i64'));
+                values.push(readUint64(current));
                 // eslint-disable-next-line @typescript-eslint/restrict-plus-operands
                 current += sizes.SIZEOF_UINT64_T;
             }
@@ -203,9 +224,9 @@ export function getValue<T extends keyof TypeMap>(
 
     // and then scalar values or fixed size array
     if (ref.type === 'uint64_t') {
-        return lib.getValue(ref.ptr, 'i64');
+        return readUint64(ref.ptr);
     } else if (ref.type === 'int64_t') {
-        return lib.getValue(ref.ptr, 'i64');
+        return readInt64(ref.ptr);
     } else if (ref.type === 'double') {
         return lib.getValue(ref.ptr, 'double');
     } else if (ref.type === 'bool') {

@@ -84,24 +84,24 @@ export class Trajectory extends Pointer<CHFL_TRAJECTORY, { jsPath: string }> {
     }
 
     /**
-     * Get the current number of steps in this {@link Trajectory}
+     * Get the current number of frames in this {@link Trajectory}
      *
      * ```typescript
      * const trajectory = new chemfiles.Trajectory('path/to/file.pdb');
-     * assert.equal(trajectory.nsteps, 32);
+     * assert.equal(trajectory.size, 32);
      * trajectory.close();
      * ```
      */
-    get nsteps(): number {
+    get size(): number {
         return stackAutoclean(() => {
             const value = stackAlloc('uint64_t');
-            check(lib._chfl_trajectory_nsteps(this.const_ptr, value.ptr));
+            check(lib._chfl_trajectory_size(this.const_ptr, value.ptr));
             return getValue(value);
         });
     }
 
     /**
-     * Read the next step of this {@link Trajectory} in the provided `frame`.
+     * Read the next frame of this {@link Trajectory} in the provided `frame`.
      *
      * ```typescript
      * const trajectory = new chemfiles.Trajectory('trajectory.xyz');
@@ -121,28 +121,29 @@ export class Trajectory extends Pointer<CHFL_TRAJECTORY, { jsPath: string }> {
     }
 
     /**
-     * Read a specific `step` of this {@link Trajectory} in the provided `frame`.
+     * Read a specific frame `index` of this {@link Trajectory} in the provided
+     * `frame`.
      *
      * ```typescript
      * const trajectory = new chemfiles.Trajectory('trajectory.xyz');
      * const frame = new chemfiles.Frame();
      *
-     * trajectory.readStep(13, frame);
+     * trajectory.readAt(13, frame);
      * // [...]
      *
-     * trajectory.readStep(8, frame);
+     * trajectory.readAt(8, frame);
      *  // [...]
      *
      * frame.delete();
      * trajectory.close();
      * ```
      *
-     * @param step  step (starting at 0) to read from the trajectory
+     * @param index index (starting at 0) of the frame to read from the trajectory
      * @param frame frame to be filled with data from the trajectory
      */
-    public readStep(step: number, frame: Frame): void {
-        assert(isUnsignedInteger(step), 'step must be an unsigned integer');
-        check(lib._chfl_trajectory_read_step(this.ptr, step, 0, frame.ptr));
+    public readAt(index: number, frame: Frame): void {
+        assert(isUnsignedInteger(index), 'index must be an unsigned integer');
+        check(lib._chfl_trajectory_read_at(this.ptr, index, 0, frame.ptr));
     }
 
     /**

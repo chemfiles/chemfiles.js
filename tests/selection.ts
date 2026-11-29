@@ -28,6 +28,15 @@ describe('Selection', () => {
         selection.delete();
     });
 
+    it('can select atoms in large frames', () => {
+        const frame = new Frame();
+        frame.resize(50000);
+        const selection = new Selection('all');
+        assert.equal(selection.evaluate(frame).length, 50000);
+        selection.delete();
+        frame.delete();
+    });
+
     it('can select data on a frame', () => {
         const frame = new Frame();
         frame.addAtom(new Atom('H'), [0, 0, 0]);

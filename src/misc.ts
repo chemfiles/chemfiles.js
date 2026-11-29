@@ -56,24 +56,6 @@ export function clearErrors(): void {
     check(lib._chfl_clear_errors());
 }
 
-/**
- * Read the chemfiles
- * [configuration](http://chemfiles.org/chemfiles/latest/configuration.html)
- * file at the given `path`
- *
- * ```typescript
- * chemfiles.addConfiguration('path/to/config.toml');
- * ```
- *
- * @param path path to the configuration file
- */
-export function addConfiguration(path: string): void {
-    stackAutoclean(() => {
-        const ref = stackAlloc('char*', { initial: path });
-        check(lib._chfl_add_configuration(ref.ptr));
-    });
-}
-
 /** Type of callbacks used by chemfiles' warning systems */
 export type WarningCallback = (message: string) => void;
 

@@ -50,8 +50,13 @@ export function check(status: chfl_status): void {
     }
 }
 
+/**
+ * Check that `value` is an unsigned integer that fits in 32 bits. uint64_t
+ * parameters are passed to WASM as `(value, 0)` (low and high 32-bit words), so
+ * larger values would be silently truncated.
+ */
 export function isUnsignedInteger(value: number): boolean {
-    return Number.isInteger(value) && value >= 0;
+    return Number.isInteger(value) && value >= 0 && value < 4294967296;
 }
 
 type StrCallback = (ptr: c_char_ptr, size: number) => void;
@@ -66,21 +71,23 @@ export function autogrowStrBuffer(callback: StrCallback, initial = 128): string 
     };
 
     const sp = lib.stackSave();
-    let size = initial;
-    let value = stackAlloc('char*', { initial: '\0'.repeat(size) });
-    callback(value.ptr, size);
-
-    while (!bigEnoughBuffer(value.ptr, size)) {
-        // grow the buffer and retry
-        size *= 2;
-        lib.stackRestore(sp);
-        value = stackAlloc('char*', { initial: '\0'.repeat(size) });
+    try {
+        let size = initial;
+        let value = stackAlloc('char*', { initial: '\0'.repeat(size) });
         callback(value.ptr, size);
-    }
 
-    const result = getValue(value);
-    lib.stackRestore(sp);
-    return result;
+        while (!bigEnoughBuffer(value.ptr, size)) {
+            // grow the buffer and retry
+            size *= 2;
+            lib.stackRestore(sp);
+            value = stackAlloc('char*', { initial: '\0'.repeat(size) });
+            callback(value.ptr, size);
+        }
+
+        return getValue(value);
+    } finally {
+        lib.stackRestore(sp);
+    }
 }
 
 export function assert(condition: boolean, message: string): void {

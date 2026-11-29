@@ -409,7 +409,7 @@ export class Atom extends Pointer<CHFL_ATOM, never> {
      * atom.set('number', 3);
      * atom.set('string', 'val');
      *
-     * assert.deepEqual(atom.properties(), ['string', 'number'])
+     * assert.deepEqual(atom.properties(), ['number', 'string'])
      * atom.delete();
      * ```
      *

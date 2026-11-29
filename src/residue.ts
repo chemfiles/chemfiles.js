@@ -287,7 +287,7 @@ export class Residue extends Pointer<CHFL_RESIDUE, ResidueExtra> {
      * residue.set('number', 3);
      * residue.set('string', 'val');
      *
-     * assert.deepEqual(residue.properties(), ['string', 'number'])
+     * assert.deepEqual(residue.properties(), ['number', 'string'])
      * residue.delete();
      * ```
      *
@@ -311,18 +311,10 @@ export class Residue extends Pointer<CHFL_RESIDUE, ResidueExtra> {
  * call function taking `int64_t` as argument.
  */
 function numberToEmscriptenInt64(value: number): { lo: number; hi: number } {
-    let hi = Math.floor(Math.abs(value) / 2147483647);
-    let lo = Math.abs(value) % 2147483647;
-
-    // I have no idea how this works or why the code below is required. I guess
-    // something related to using 2-complement for signed integers???
-    if (value < 0) {
-        hi = ~hi;
-        lo = ~lo;
-
-        lo += 1;
-        hi += 1;
-    }
-
+    assert(Number.isSafeInteger(value), 'residue id must be a safe integer');
+    // two's complement split into 32-bit words: `hi` is the (signed) high word,
+    // and `lo` the unsigned low word, both are truncated to i32 by WASM
+    const hi = Math.floor(value / 4294967296);
+    const lo = value - hi * 4294967296;
     return { lo, hi };
 }

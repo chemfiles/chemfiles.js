@@ -49,7 +49,6 @@ export declare const CHFL_MEMORY_ERROR: chfl_status;
 export declare const CHFL_FILE_ERROR: chfl_status;
 export declare const CHFL_FORMAT_ERROR: chfl_status;
 export declare const CHFL_SELECTION_ERROR: chfl_status;
-export declare const CHFL_CONFIGURATION_ERROR: chfl_status;
 export declare const CHFL_OUT_OF_BOUNDS: chfl_status;
 export declare const CHFL_PROPERTY_ERROR: chfl_status;
 export declare const CHFL_GENERIC_ERROR: chfl_status;
@@ -82,8 +81,6 @@ export interface ChemfilesModule extends EmscriptenModule {
     _chfl_clear_errors(): chfl_status;
     // 'chfl_set_warning_callback' at misc.h:42
     _chfl_set_warning_callback(callback: number): chfl_status;
-    // 'chfl_add_configuration' at misc.h:58
-    _chfl_add_configuration(path: c_char_ptr): chfl_status;
     // 'chfl_formats_list' at misc.h:71
     _chfl_formats_list(metadata: chfl_format_metadata_ptr, count: c_uint64_ptr): chfl_status;
     // 'chfl_guess_format' at misc.h:93
@@ -276,10 +273,10 @@ export interface ChemfilesModule extends EmscriptenModule {
     _chfl_frame_set_cell(frame: CHFL_FRAME, cell: CHFL_CELL): chfl_status;
     // 'chfl_frame_set_topology' at frame.h:163
     _chfl_frame_set_topology(frame: CHFL_FRAME, topology: CHFL_TOPOLOGY): chfl_status;
-    // 'chfl_frame_step' at frame.h:173
-    _chfl_frame_step(frame: CHFL_FRAME, step: c_uint64_ptr): chfl_status;
-    // 'chfl_frame_set_step' at frame.h:182
-    _chfl_frame_set_step(frame: CHFL_FRAME, step_lo: number, step_hi: number): chfl_status;
+    // 'chfl_frame_index' at frame.h:173
+    _chfl_frame_index(frame: CHFL_FRAME, index: c_uint64_ptr): chfl_status;
+    // 'chfl_frame_set_index' at frame.h:182
+    _chfl_frame_set_index(frame: CHFL_FRAME, index_lo: number, index_hi: number): chfl_status;
     // 'chfl_frame_guess_bonds' at frame.h:194
     _chfl_frame_guess_bonds(frame: CHFL_FRAME): chfl_status;
     // 'chfl_frame_distance' at frame.h:203
@@ -320,8 +317,8 @@ export interface ChemfilesModule extends EmscriptenModule {
     _chfl_trajectory_path(trajectory: CHFL_TRAJECTORY, path: c_char_ptr, buffsize_lo: number, buffsize_hi: number): chfl_status;
     // 'chfl_trajectory_read' at trajectory.h:98
     _chfl_trajectory_read(trajectory: CHFL_TRAJECTORY, frame: CHFL_FRAME): chfl_status;
-    // 'chfl_trajectory_read_step' at trajectory.h:110
-    _chfl_trajectory_read_step(trajectory: CHFL_TRAJECTORY, step_lo: number, step_hi: number, frame: CHFL_FRAME): chfl_status;
+    // 'chfl_trajectory_read_at' at trajectory.h:110
+    _chfl_trajectory_read_at(trajectory: CHFL_TRAJECTORY, index_lo: number, index_hi: number, frame: CHFL_FRAME): chfl_status;
     // 'chfl_trajectory_write' at trajectory.h:119
     _chfl_trajectory_write(trajectory: CHFL_TRAJECTORY, frame: CHFL_FRAME): chfl_status;
     // 'chfl_trajectory_set_topology' at trajectory.h:130
@@ -330,8 +327,8 @@ export interface ChemfilesModule extends EmscriptenModule {
     _chfl_trajectory_topology_file(trajectory: CHFL_TRAJECTORY, path: c_char_ptr, format: c_char_ptr): chfl_status;
     // 'chfl_trajectory_set_cell' at trajectory.h:154
     _chfl_trajectory_set_cell(trajectory: CHFL_TRAJECTORY, cell: CHFL_CELL): chfl_status;
-    // 'chfl_trajectory_nsteps' at trajectory.h:164
-    _chfl_trajectory_nsteps(trajectory: CHFL_TRAJECTORY, nsteps: c_uint64_ptr): chfl_status;
+    // 'chfl_trajectory_size' at trajectory.h:163
+    _chfl_trajectory_size(trajectory: CHFL_TRAJECTORY, size: c_uint64_ptr): chfl_status;
     // 'chfl_trajectory_memory_buffer' at trajectory.h:178
     _chfl_trajectory_memory_buffer(trajectory: CHFL_TRAJECTORY, data: c_char_ptr_ptr, size: c_uint64_ptr): chfl_status;
     // 'chfl_trajectory_close' at trajectory.h:188

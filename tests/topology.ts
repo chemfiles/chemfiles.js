@@ -113,7 +113,7 @@ describe('Topology', () => {
 
     it('contains residues', () => {
         const topology = new Topology();
-        topology.resize(6);
+        topology.resize(7);
 
         assert.equal(topology.residuesCount, 0);
 
