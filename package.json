@@ -41,6 +41,8 @@
     "test": "npm run build:dev && npm run test:node && npm run test:web && npm run lint",
     "test:node": "mocha --timeout 8000",
     "test:web": "karma start",
+    "test:large": "CHEMFILES_LARGE_TESTS=1 mocha --timeout 3600000 -g \"large files\"",
+    "test:large:web": "CHEMFILES_LARGE_TESTS=1 karma start",
     "coverage": "nyc mocha --timeout 8000 && mv coverage/coverage-final.json coverage/coverage.json",
     "build": "webpack --mode production && npm run build:dts && npm run build:node-esm",
     "build:dev": "webpack --mode development && npm run build:dts && npm run build:node-esm",

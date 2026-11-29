@@ -28,6 +28,10 @@ The bindings now track the development version of the chemfiles C++ library
 - `Topology.atomNames()` and `Topology.atomTypes()` return the names and types
   of all atoms in one call. They also work on the topology returned by
   `Frame.topology()`. The cost grows linearly with the number of atoms.
+- Opt-in tests reading XTC and DCD files larger than 4 GiB, with `Trajectory`
+  in node and `BlobReader` in a browser worker (`npm run test:large` and
+  `npm run test:large:web`, using files created by
+  `scripts/generate-large-trajectory.ts`).
 
 ### Breaking changes
 
