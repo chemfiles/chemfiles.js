@@ -359,6 +359,9 @@ export function guessFormat(filename: string): string {
  * Instance of the chemfiles WASM module, on which all function should be
  * called. This is only set and available once the WASM code has been fully
  * loaded and compiled.
+ *
+ * This is used directly by the bindings (hot paths included). External
+ * consumers get the stable {@link libProxy} instead.
  */
 export let lib: ChemfilesModule;
 
@@ -426,6 +429,19 @@ function forwardingProxy<T extends object>(current: () => T | undefined): T {
         setPrototypeOf: (): boolean => false,
     });
 }
+
+/** @hidden
+ * Stable proxy forwarding to the chemfiles WASM module. This is what the
+ * package exports as `lib`, because `lib` itself is only assigned once the
+ * WASM code is loaded, and ES module consumers would otherwise see a stale
+ * `undefined` snapshot.
+ *
+ * Functions are returned unbound, with a stable identity. Properties such as
+ * `HEAPF64` are read from the module on each access, so they always give the
+ * current memory view, even after the memory grew. Accessing a property before
+ * `ready()` resolves throws.
+ */
+export const libProxy: ChemfilesModule = forwardingProxy(() => lib);
 
 /**
  * Re-export of the filesystem namespace from Emscripten.

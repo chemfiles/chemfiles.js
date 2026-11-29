@@ -30,8 +30,10 @@ The bindings now track the development version of the chemfiles C++ library
 - The WASM code is no longer loaded when the module is imported. Call
   `ready()` (or `await chemfiles.ready()`) before using chemfiles. Code that
   waited for loading in another way no longer works.
-- `FS` is a proxy object that exists before loading, instead of `undefined`.
-  Accessing a property before `ready()` throws.
+- `FS` and the internal `lib` export are proxy objects that exist before
+  loading, instead of `undefined`. Accessing a property before `ready()` throws.
+  Since they are constant bindings forwarding to the loaded module, they also
+  work from ES module bundles.
 
 ### Fixes
 

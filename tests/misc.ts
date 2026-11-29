@@ -157,4 +157,46 @@ describe('Miscellaneous chemfiles functions', () => {
         }, TypeError);
         assert.strictEqual(Object.getPrototypeOf(chemfiles.FS), Object.prototype);
     });
+
+    it('lib forwards to the WASM module', () => {
+        assert.equal(
+            chemfiles.lib.UTF8ToString(chemfiles.lib._chfl_version()),
+            chemfiles.version()
+        );
+        // the identity check reads the methods on purpose, they are not called
+        // eslint-disable-next-line @typescript-eslint/unbound-method
+        assert.strictEqual(chemfiles.lib.UTF8ToString, chemfiles.lib.UTF8ToString);
+    });
+
+    it('lib.HEAPF64 is the current view after the memory grew', () => {
+        const bufferBefore = chemfiles.lib.HEAPF64.buffer;
+
+        // Keep big frames alive while growing: freed memory may be reused by
+        // the next allocation, so the heap only grows if the memory is still in
+        // use. The heap may already be large because of previous tests, so
+        // double the size at each step, for a bounded number of steps.
+        const frames: chemfiles.Frame[] = [];
+        try {
+            for (let atoms = 2000000; atoms <= 32000000; atoms *= 2) {
+                if (chemfiles.lib.HEAPF64.buffer !== bufferBefore || frames.length >= 5) {
+                    break;
+                }
+                // keep the frame in the list before resizing, so that it is
+                // always freed below
+                const frame = new chemfiles.Frame();
+                frames.push(frame);
+                frame.resize(atoms);
+            }
+
+            const bufferAfter = chemfiles.lib.HEAPF64.buffer;
+            assert.notStrictEqual(bufferAfter, bufferBefore, 'the WASM heap did not grow');
+            assert.strictEqual(chemfiles.lib.HEAPU8.buffer, bufferAfter);
+        } finally {
+            // the frames are not needed anymore
+            for (const frame of frames) {
+                frame.delete();
+            }
+            frames.length = 0;
+        }
+    });
 });
