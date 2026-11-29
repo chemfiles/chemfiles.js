@@ -31,9 +31,16 @@ npm install
 npm run build
 ```
 
-The bundled code is written to `dist/`: `dist/chemfiles.js` for node,
-`dist/chemfiles.min.js` for browsers and `dist/chemfiles.d.ts` for the
-TypeScript declarations. You can then install it in your own project with:
+The bundled code is written to `dist/`:
+
+- `dist/chemfiles.js` for node (`require`), and `dist/chemfiles.node.mjs` for
+  node ES modules, which share the same WASM instance;
+- `dist/chemfiles.min.js` for browsers, and `dist/chemfiles.mjs` for bundlers
+  and browser ES modules;
+- `dist/chemfiles.d.ts` for the TypeScript declarations, and
+  `dist/chemfiles.d.mts` (and `dist/chemfiles.node.d.mts`) for the ES modules.
+
+You can then install it in your own project with:
 
 ```bash
 npm install /path/to/chemfiles.js
@@ -53,12 +60,33 @@ git submodule update --init
 npm run build:libchemfiles
 ```
 
+### Large file tests
+
+The tests reading trajectories larger than 4 GiB are opt-in, since they need
+about 9 GB of generated files. Build the package first, then generate the files
+into a directory with enough space, with `scripts/generate-large-trajectory.ts`
+(see `tests/large/spec.ts` for the names and sizes):
+
+```bash
+export CHEMFILES_LARGE_DIR=/path/to/large
+npx ts-node scripts/generate-large-trajectory.ts XTC $CHEMFILES_LARGE_DIR/large.xtc 100000 18500
+npx ts-node scripts/generate-large-trajectory.ts DCD $CHEMFILES_LARGE_DIR/large.dcd 100000 3700
+npm run test:large        # node
+npm run test:large:web    # headless Chrome, see CHEMFILES_CHROME_NO_SANDBOX below
+```
+
+`test:large:web` runs in ChromeHeadless by default; set
+`CHEMFILES_CHROME_NO_SANDBOX=1` if Chrome needs `--no-sandbox` (containers, CI),
+or pass `--browsers` to choose another browser. Karma's Chrome profile is created
+in `TMPDIR`, which must have some free space.
+
 ## Usage example
 
-The WASM code is loaded asynchronously, so you need to wait for it to be ready
-before using any chemfiles function. Objects allocated in WASM memory are not
-garbage collected, and must be released manually with `delete()` (or `close()`
-for trajectories).
+The WASM code is loaded the first time `ready()` is called, so wait for it to be
+ready before using any chemfiles function. `ready()` takes a callback, or
+returns a Promise when called without one; both forms are shown below. Objects
+allocated in WASM memory are not garbage collected, and must be released
+manually with `delete()` (or `close()` for trajectories).
 
 Here is a simple usage example of chemfiles on a node.js environment:
 
@@ -88,26 +116,110 @@ request or an `<input type="file">` element), and `MemoryWriter` to write data
 to memory:
 
 ```js
-chemfiles.ready(async () => {
-    const response = await fetch('filename.pdb');
-    const data = new Uint8Array(await response.arrayBuffer());
+import * as chemfiles from 'chemfiles';
 
-    // the format is guessed from the file name, or can be given explicitly
-    const reader = new chemfiles.MemoryReader(data, '', 'filename.pdb');
-    const frame = new chemfiles.Frame();
-    reader.read(frame);
-    reader.remove();
+await chemfiles.ready();
 
-    // write the same frame in XYZ format
-    const writer = new chemfiles.MemoryWriter('XYZ');
-    writer.write(frame);
-    writer.close();
-    const content = new TextDecoder().decode(writer.asUint8Array());
-    writer.remove();
+const response = await fetch('filename.pdb');
+const data = new Uint8Array(await response.arrayBuffer());
 
-    frame.delete();
+// the format is guessed from the file name, or can be given explicitly
+const reader = new chemfiles.MemoryReader(data, '', 'filename.pdb');
+const frame = new chemfiles.Frame();
+reader.read(frame);
+reader.remove();
+
+// write the same frame in XYZ format
+const writer = new chemfiles.MemoryWriter('XYZ');
+writer.write(frame);
+writer.close();
+const content = new TextDecoder().decode(writer.asUint8Array());
+writer.remove();
+
+frame.delete();
+```
+
+### Reading large files in web workers
+
+`MemoryReader` copies the whole file into memory, which is not practical for
+files over a gigabyte. Inside a web worker, `BlobReader` reads a `File` or
+`Blob` on demand instead: chemfiles reads only the parts of the file it needs,
+when they are requested. `BlobReader` only works in workers (classic or
+module); on the main thread, use `MemoryReader`.
+
+A few trade-offs to keep in mind:
+
+- For files that fit in memory, `MemoryReader` is faster, since reading through
+  a `Blob` issues many small synchronous reads. In Chrome, reading a 61 MB XYZ
+  file was about 3 times slower with `BlobReader`.
+- MMTF reads the whole file, and XTC scans the frame headers when the file is
+  opened. Both take time for large files.
+- The `File` or `Blob` must not change while the reader is open: reads after it
+  changed on disk fail.
+- The file name (from the `File`, or the `filename` argument) is used to guess
+  the format, and `reader.path` returns it. `.`, `..` and names containing a
+  NUL character are rejected.
+- Always call `close()` on the reader. It releases the `Blob`.
+
+On the main thread, send the dropped file to a module worker:
+
+```js
+const worker = new Worker(new URL('./worker.js', import.meta.url), {
+    type: 'module',
+});
+
+dropZone.addEventListener('drop', (event) => {
+    event.preventDefault();
+    worker.postMessage({ file: event.dataTransfer.files[0] });
 });
 ```
+
+In `worker.js`, the file name is used to guess the format, and `ready()` can be
+awaited before using chemfiles. With a bundler, import the bare `chemfiles`
+package. Without a bundler, import the ES module by URL, relative to
+`worker.js`: import maps do not apply inside workers, so the bare specifier can
+not be resolved there.
+
+```js
+// with a bundler: import * as chemfiles from 'chemfiles';
+import * as chemfiles from './node_modules/chemfiles/dist/chemfiles.mjs';
+
+self.onmessage = async (event) => {
+    await chemfiles.ready();
+
+    const reader = new chemfiles.BlobReader(event.data.file);
+    const frame = new chemfiles.Frame();
+    try {
+        reader.readAt(0, frame);
+        const topology = frame.topology();
+        try {
+            self.postMessage({ names: topology.atomNames() });
+        } finally {
+            topology.delete();
+        }
+
+        for (let i = 0; i < reader.size; i++) {
+            reader.readAt(i, frame);
+            // a zero-copy view into WASM memory: copy it before posting it, and
+            // transfer the copy instead of cloning it
+            const positions = frame.positions.asFloat64Array().slice();
+            self.postMessage({ index: i, positions }, [positions.buffer]);
+        }
+    } finally {
+        frame.delete();
+        reader.close();
+    }
+};
+```
+
+`asFloat64Array()` returns the positions (or velocities) as a flat
+`Float64Array` (`x0, y0, z0, x1, ...`) that points directly into WASM memory.
+The view is only valid until the frame's storage changes: resizing the frame,
+adding or removing atoms, reading a new frame into it, or deleting it. After any
+of these, get `frame.positions` again. The view must also be obtained again
+after WASM memory grows, which can happen in any chemfiles call that allocates
+memory; a previously returned array is detached at that point. Use `.slice()`
+to keep a copy.
 
 ## Bug reports, feature requests
 
