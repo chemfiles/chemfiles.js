@@ -20,6 +20,9 @@ The bindings now track the development version of the chemfiles C++ library
   storage changes (resizing, adding or removing atoms, reading into the frame,
   or deleting it) or the WASM memory grows. Copy it with `.slice()` to keep the
   data.
+- `Topology.atomNames()` and `Topology.atomTypes()` return the names and types
+  of all atoms in one call. They also work on the topology returned by
+  `Frame.topology()`. The cost grows linearly with the number of atoms.
 
 ### Breaking changes
 

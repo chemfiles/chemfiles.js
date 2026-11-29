@@ -1,4 +1,4 @@
-import { Atom, BondOrder, Residue, Topology, ready } from 'chemfiles';
+import { Atom, BondOrder, Frame, Residue, Topology, lib, ready, version } from 'chemfiles';
 import { assert, disableWarnings } from './utils';
 
 describe('Topology', () => {
@@ -172,6 +172,98 @@ describe('Topology', () => {
 
         first.delete();
         second.delete();
+        topology.delete();
+    });
+
+    it('can get all atom names and types', () => {
+        const topology = new Topology();
+        assert.deepEqual(topology.atomNames(), []);
+        assert.deepEqual(topology.atomTypes(), []);
+
+        let atom = new Atom('H1', 'H');
+        topology.addAtom(atom);
+        atom.delete();
+
+        atom = new Atom('O2', 'Ow');
+        topology.addAtom(atom);
+        atom.delete();
+
+        atom = new Atom('C3');
+        topology.addAtom(atom);
+        atom.delete();
+
+        assert.deepEqual(topology.atomNames(), ['H1', 'O2', 'C3']);
+        assert.deepEqual(topology.atomTypes(), ['H', 'Ow', 'C3']);
+
+        topology.delete();
+    });
+
+    it('can get atom names and types from the const topology of a frame', () => {
+        const frame = new Frame();
+        const atom = new Atom('Fe-3', 'Fe');
+        frame.addAtom(atom, [0, 0, 0]);
+        frame.addAtom(atom, [1, 0, 0]);
+        atom.delete();
+
+        const topology = frame.topology();
+        assert.deepEqual(topology.atomNames(), ['Fe-3', 'Fe-3']);
+        assert.deepEqual(topology.atomTypes(), ['Fe', 'Fe']);
+
+        topology.delete();
+        frame.delete();
+    });
+
+    it('can get atom names and types in large topologies', () => {
+        const topology = new Topology();
+        topology.resize(20000);
+
+        const names = topology.atomNames();
+        assert.equal(names.length, 20000);
+        assert.equal(names[0], '');
+        assert.equal(names[19999], '');
+
+        const types = topology.atomTypes();
+        assert.equal(types.length, 20000);
+
+        topology.delete();
+    });
+
+    it('can get atom names larger than the WASM stack', () => {
+        // a 6 MiB name does not fit on the 5 MiB WASM stack, and `new Atom(name)`
+        // stores the name on the stack, so the name is set through the heap
+        const longName = 'x'.repeat(6 * 1024 * 1024);
+        const versionBefore = version();
+        const stackBefore = lib.stackSave();
+
+        const topology = new Topology();
+        for (let run = 0; run < 2; run++) {
+            const atom = new Atom('placeholder');
+            const bytes = 4 * longName.length + 1;
+            const buffer = lib._malloc(bytes) as Parameters<typeof lib._chfl_atom_set_name>[1];
+            lib.stringToUTF8(longName, buffer, bytes);
+            const status = lib._chfl_atom_set_name(atom.ptr, buffer);
+            lib._free(buffer);
+            assert.equal(status, 0);
+            topology.addAtom(atom);
+            atom.delete();
+
+            const short = new Atom('O', 'O');
+            topology.addAtom(short);
+            short.delete();
+
+            const names = topology.atomNames();
+            assert.equal(names.length, 2 * (run + 1));
+            assert.ok(names[2 * run] === longName, 'long atom name is read back in full');
+            assert.equal(names[2 * run + 1], 'O');
+
+            const types = topology.atomTypes();
+            assert.equal(types.length, 2 * (run + 1));
+            assert.equal(types[2 * run + 1], 'O');
+
+            assert.equal(version(), versionBefore);
+            assert.equal(lib.stackSave(), stackBefore);
+        }
+
         topology.delete();
     });
 });
