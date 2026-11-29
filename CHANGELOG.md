@@ -28,8 +28,12 @@ The bindings now track the development version of the chemfiles C++ library
   allocating and writing back 100MiB per open file.
 - Residue ids larger than `2^31` or negative were not correctly passed to
   chemfiles.
-- Restored a 5MiB WASM stack (newer emscripten defaults to 64KiB), which is
-  needed to evaluate selections or get topology data for large systems.
+- Result arrays (selection matches, bonds, angles, ...) are now allocated on
+  the WASM heap instead of the WASM stack, which overflowed for large systems.
+  The WASM stack size is also restored to 5MiB (newer emscripten defaults to
+  64KiB).
+- `Frame.positions` and `Frame.velocities` arrays stay valid when the WASM
+  memory grows.
 - Fixed WASM stack leaks when a function throws an exception.
 - `require('chemfiles')` in node now loads the node bundle; bundlers use the
   `browser` field to get the web bundle.
