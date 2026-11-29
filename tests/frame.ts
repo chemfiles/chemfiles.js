@@ -209,6 +209,75 @@ describe('Frame', () => {
         frame.delete();
     });
 
+    it('can get positions and velocities as a flat Float64Array', () => {
+        const frame = new Frame();
+        const atom = new Atom('');
+        frame.addAtom(atom, [1, 2, 3]);
+        frame.addAtom(atom, [4, 5, 6]);
+        frame.addAtom(atom, [7, 8, 9]);
+        atom.delete();
+
+        const flat = frame.positions.asFloat64Array();
+        assert.equal(flat.length, 9);
+        assert.deepEqual(Array.from(flat), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+
+        // writing through the view modifies the frame
+        flat[4] = 22;
+        assert.arrayEqual(frame.positions[1], [4, 22, 6]);
+        frame.positions[2][0] = -7;
+        assert.equal(flat[6], -7);
+
+        frame.addVelocities();
+        const velocities = frame.velocities;
+        if (velocities === undefined) {
+            throw Error('expected the frame to have velocities');
+        }
+        const flatVelocities = velocities.asFloat64Array();
+        assert.equal(flatVelocities.length, 9);
+        assert.deepEqual(Array.from(flatVelocities), [0, 0, 0, 0, 0, 0, 0, 0, 0]);
+
+        flatVelocities[5] = 67;
+        assert.arrayEqual(velocities[1], [0, 0, 67]);
+
+        frame.delete();
+    });
+
+    it('flat Float64Array must be obtained again when WASM memory grows', () => {
+        const frame = new Frame();
+        frame.resize(10);
+        frame.positions[3] = [1, 2, 3];
+
+        const view1 = frame.positions.asFloat64Array();
+        assert.equal(view1.length, 30);
+
+        // force WASM memory growth with large allocations, which detaches
+        // any view obtained before it. The allocations are kept alive until
+        // growth happens: memory freed by previous tests can be reused without
+        // growing.
+        const large: Frame[] = [];
+        for (let i = 0; i < 5 && view1.length !== 0; i++) {
+            const other = new Frame();
+            other.resize(2000000);
+            large.push(other);
+        }
+
+        // the old view is detached: its length is now 0, which proves that
+        // memory did grow
+        assert.equal(view1.length, 0);
+        large.forEach((other) => other.delete());
+
+        // asking again gives a valid view
+        const flat = frame.positions.asFloat64Array();
+        assert.equal(flat.length, 30);
+        assert.deepEqual(Array.from(flat.slice(9, 12)), [1, 2, 3]);
+
+        flat[12] = 4;
+        flat[13] = 5;
+        flat[14] = 6;
+        assert.arrayEqual(frame.positions[4], [4, 5, 6]);
+        frame.delete();
+    });
+
     it('has positions', () => {
         const frame = new Frame();
 

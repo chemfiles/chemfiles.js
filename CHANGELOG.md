@@ -15,6 +15,11 @@ The bindings now track the development version of the chemfiles C++ library
   and `dist/chemfiles.node.mjs` (node). Both have a default export as well as
   named exports. `package.json` has `module` and `exports` fields to select
   them. In node, `require` and `import` share one WASM instance.
+- `Array3D.asFloat64Array()` returns a flat, zero-copy `Float64Array` view of
+  `Frame.positions` and `Frame.velocities`. The view is valid until the frame's
+  storage changes (resizing, adding or removing atoms, reading into the frame,
+  or deleting it) or the WASM memory grows. Copy it with `.slice()` to keep the
+  data.
 
 ### Breaking changes
 

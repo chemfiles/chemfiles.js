@@ -49,6 +49,53 @@ export interface Array3D {
     [i: number]: Vector3D;
     /** @hidden */
     [Symbol.iterator](): Generator<Vector3D, void, void>;
+
+    /**
+     * Get a flat `Float64Array` view of this array, with `3 * length` values
+     * laid out as `x0, y0, z0, x1, y1, z1, ...`. The view is zero-copy: it
+     * points directly into WASM memory, and writing to it modifies the
+     * {@link Frame}.
+     *
+     * **Lifetime**: the view, and this Array3D, are only valid until the frame
+     * storage changes: resizing the frame, adding or removing atoms, reading a
+     * new frame into it, or deleting it. After any of these, get
+     * `frame.positions` (or `frame.velocities`) again. The view must also be
+     * obtained again (by calling `asFloat64Array()` again) after WASM memory
+     * grows, which can happen during any chemfiles call that allocates memory;
+     * a previously returned `Float64Array` is detached at that point.
+     *
+     * To keep the data around, use `.slice()` to get a copy. When sending the
+     * data to another thread, transfer the buffer of this copy instead of
+     * posting the view itself: posting a view clones its whole backing WASM
+     * buffer.
+     *
+     * ```typescript
+     * const copy = frame.positions.asFloat64Array().slice();
+     * worker.postMessage(copy, [copy.buffer]);
+     * ```
+     *
+     * ```typescript doctest
+     * const frame = new chemfiles.Frame();
+     * frame.resize(3);
+     * frame.positions[1] = [1, 2, 3];
+     *
+     * const flat = frame.positions.asFloat64Array();
+     * assert.equal(flat.length, 9);
+     * assert.deepEqual(Array.from(flat.slice(3, 6)), [1, 2, 3]);
+     *
+     * // writing through the view modifies the frame
+     * flat[7] = 22;
+     * assert.arrayEqual(frame.positions[2], [0, 22, 0]);
+     *
+     * // keep a copy which is not affected by later changes
+     * const copy = flat.slice();
+     * flat[0] = -1;
+     * assert.equal(copy[0], 0);
+     *
+     * frame.delete();
+     * ```
+     */
+    asFloat64Array(): Float64Array;
 }
 
 /**
@@ -76,6 +123,7 @@ function createArray3D(ptr: chfl_vector3d, length: number): Array3D {
     const object = {
         length: length,
         [Symbol.iterator]: iterator,
+        asFloat64Array: (): Float64Array => buffer(),
     };
 
     return new Proxy(object, {
