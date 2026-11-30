@@ -25,7 +25,6 @@ if (IS_NODE) {
 } else {
     DATA_ROOT = '/tmp';
     setupDataFiles = async (): Promise<void> => {
-        await addFileToMEMFS('test-config.toml');
         await addFileToMEMFS('topology.xyz');
         await addFileToMEMFS('water.xyz');
         await addFileToMEMFS('water.trr');

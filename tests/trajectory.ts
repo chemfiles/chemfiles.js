@@ -16,9 +16,9 @@ describe('Trajectory', () => {
         });
     });
 
-    it('has a number of steps', () => {
+    it('has a size', () => {
         const trajectory = new Trajectory(path.join(DATA_ROOT, 'water.xyz'));
-        assert.equal(trajectory.nsteps, 100);
+        assert.equal(trajectory.size, 100);
         trajectory.close();
     });
 
@@ -43,7 +43,7 @@ describe('Trajectory', () => {
 
     it('supports user-specified format', () => {
         const trajectory = new Trajectory(path.join(DATA_ROOT, 'water.xyz'), 'r', 'XYZ');
-        assert.equal(trajectory.nsteps, 100);
+        assert.equal(trajectory.size, 100);
         trajectory.close();
     });
 
@@ -77,7 +77,7 @@ describe('Trajectory', () => {
         assert.arrayEqual(frame.positions[0], [0.417219, 8.303366, 11.737172], 1e-6);
         assert.arrayEqual(frame.positions[124], [5.099554, -0.045104, 14.153846], 1e-6);
 
-        trajectory.readStep(41, frame);
+        trajectory.readAt(41, frame);
         assert.equal(frame.size, 297);
 
         assert.arrayEqual(frame.positions[0], [0.761277, 8.106125, 10.622949], 1e-6);
@@ -85,13 +85,17 @@ describe('Trajectory', () => {
 
         frame.delete();
         trajectory.close();
+
+        // reading should not modify the file (this used to happen with the
+        // mmap-based implementation of binary files)
+        assert.equal(FS.stat(path.join(DATA_ROOT, 'water.trr')).size, 368400);
     });
 
-    it('can read files at a specific step', () => {
+    it('can read files at a specific index', () => {
         const trajectory = new Trajectory(path.join(DATA_ROOT, 'water.xyz'));
         const frame = new Frame();
 
-        trajectory.readStep(41, frame);
+        trajectory.readAt(41, frame);
         assert.equal(frame.size, 297);
 
         let atom = frame.atom(0);
@@ -152,7 +156,7 @@ describe('Trajectory', () => {
         const frame = new Frame();
 
         trajectory.read(frame);
-        assert.equal(frame.step, 0);
+        assert.equal(frame.index, 0);
         assert.equal(frame.size, 297);
 
         let cell = frame.cell();
@@ -164,7 +168,7 @@ describe('Trajectory', () => {
         cell.delete();
 
         trajectory.read(frame);
-        assert.equal(frame.step, 1);
+        assert.equal(frame.index, 1);
 
         cell = frame.cell();
         assert.arrayEqual(cell.lengths, [30, 30, 30]);

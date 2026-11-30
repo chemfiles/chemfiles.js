@@ -30,23 +30,23 @@ describe('Frame', () => {
         const frame = new Frame();
         const copy = Frame.clone(frame);
 
-        assert.equal(frame.step, 0);
-        assert.equal(copy.step, 0);
+        assert.equal(frame.index, 0);
+        assert.equal(copy.index, 0);
 
-        frame.step = 2;
-        assert.equal(frame.step, 2);
-        assert.equal(copy.step, 0);
+        frame.index = 2;
+        assert.equal(frame.index, 2);
+        assert.equal(copy.index, 0);
 
         frame.delete();
         copy.delete();
     });
 
-    it('has a step', () => {
+    it('has an index', () => {
         const frame = new Frame();
-        assert.equal(frame.step, 0);
+        assert.equal(frame.index, 0);
 
-        frame.step = 2;
-        assert.equal(frame.step, 2);
+        frame.index = 2;
+        assert.equal(frame.index, 2);
         frame.delete();
     });
 
@@ -189,6 +189,23 @@ describe('Frame', () => {
             );
         });
 
+        frame.delete();
+    });
+
+    it('keeps positions valid when WASM memory grows', () => {
+        const frame = new Frame();
+        frame.resize(10);
+        const positions = frame.positions;
+        positions[3] = [1, 2, 3];
+
+        // force WASM memory growth with a large allocation
+        const other = new Frame();
+        other.resize(2000000);
+        other.delete();
+
+        assert.arrayEqual(positions[3], [1, 2, 3]);
+        positions[4] = [4, 5, 6];
+        assert.arrayEqual(frame.positions[4], [4, 5, 6]);
         frame.delete();
     });
 
@@ -360,7 +377,7 @@ describe('Frame', () => {
         frame.set('foo', '56');
         assert.equal(frame.get('foo'), '56');
 
-        assert.deepEqual(frame.properties(), ['hey', 'bar', 'baz', 'foo']);
+        assert.deepEqual(frame.properties(), ['bar', 'baz', 'foo', 'hey']);
         frame.delete();
     });
 });

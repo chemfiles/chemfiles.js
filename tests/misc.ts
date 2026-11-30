@@ -1,9 +1,7 @@
-import path from 'path';
-
 import * as chemfiles from 'chemfiles';
 import { assert } from './utils';
 
-import { DATA_ROOT, setupDataFiles } from './data';
+import { setupDataFiles } from './data';
 
 describe('Miscellaneous chemfiles functions', () => {
     before((done) => {
@@ -16,7 +14,7 @@ describe('Miscellaneous chemfiles functions', () => {
     });
 
     it('has a version', () => {
-        assert.isTrue(chemfiles.version().startsWith('0.10'));
+        assert.isTrue(chemfiles.version().startsWith('0.12'));
     });
 
     it('has warning messages', () => {
@@ -83,18 +81,6 @@ describe('Miscellaneous chemfiles functions', () => {
 
         chemfiles.clearErrors();
         assert.equal(chemfiles.lastError(), '');
-    });
-
-    it('can add configuration', () => {
-        const a = new chemfiles.Atom('O', 'O');
-        assert.equal(a.mass, 15.999);
-        a.delete();
-
-        chemfiles.addConfiguration(path.join(DATA_ROOT, 'test-config.toml'));
-
-        const b = new chemfiles.Atom('O', 'O');
-        assert.equal(b.mass, 67.34);
-        b.delete();
     });
 
     it('can guess file format', () => {

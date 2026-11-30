@@ -1,8 +1,9 @@
 {
   "name": "chemfiles",
-  "version": "0.10.0-dev",
+  "version": "0.12.0-dev",
   "description": "Modern library for chemistry trajectories reading and writing ",
-  "main": "dist/chemfiles.min.js",
+  "main": "dist/chemfiles.js",
+  "browser": "dist/chemfiles.min.js",
   "types": "dist/chemfiles.d.ts",
   "scripts": {
     "test": "npm run build:dev && npm run test:node && npm run test:web && npm run lint",
@@ -67,7 +68,7 @@
     "karma-mocha": "^2",
     "karma-safari-applescript-launcher": "^0.1.0",
     "karma-webpack": "^5",
-    "mocha": "^10",
+    "mocha": "^11.8.0",
     "nyc": "^15",
     "path-browserify": "^1",
     "prettier": "^2.2.1",

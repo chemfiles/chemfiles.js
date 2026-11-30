@@ -55,6 +55,11 @@ module.exports = (config: any) => {
                     list[chrome] = 'ChromeHeadlessNoSandbox';
                 }
 
+                const chromium = list.indexOf('ChromiumHeadless');
+                if (chromium !== -1) {
+                    list[chromium] = 'ChromiumHeadlessNoSandbox';
+                }
+
                 // const safari = list.indexOf('Safari');
                 // if (safari !== -1) {
                 //     list[safari] = 'SafariNative';
@@ -66,6 +71,10 @@ module.exports = (config: any) => {
         customLaunchers: {
             ChromeHeadlessNoSandbox: {
                 base: 'ChromeHeadless',
+                flags: ['--no-sandbox'],
+            },
+            ChromiumHeadlessNoSandbox: {
+                base: 'ChromiumHeadless',
                 flags: ['--no-sandbox'],
             },
         },

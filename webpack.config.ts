@@ -15,6 +15,11 @@ const defaultConfig: webpack.Configuration = {
     },
 
     plugins: [
+        // emscripten output uses `require('node:fs')` and friends, map them
+        // to the plain module names so they go through `resolve.fallback`
+        new webpack.NormalModuleReplacementPlugin(/^node:/, (resource: { request: string }) => {
+            resource.request = resource.request.replace(/^node:/, '');
+        }),
         new CopyPlugin({
             // copy src/libchemfiles/index.d.ts to dist/src/libchemfiles/index.d.ts
             // so that dts-bundle-generator can find it
@@ -30,6 +35,7 @@ const defaultConfig: webpack.Configuration = {
             fs: false,
             os: false,
             path: false,
+            tty: false,
             util: false,
             vm: false,
         },
@@ -54,6 +60,14 @@ const web: webpack.Configuration = {
         library: 'chemfiles',
         libraryTarget: 'umd',
         path: path.resolve(__dirname, 'dist'),
+    },
+    resolve: {
+        ...defaultConfig.resolve,
+        fallback: {
+            ...defaultConfig.resolve?.fallback,
+            // emscripten's PATH implementation uses the node path module
+            path: require.resolve('path-browserify'),
+        },
     },
     target: 'web',
 };

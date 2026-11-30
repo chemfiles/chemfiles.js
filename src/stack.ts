@@ -9,6 +9,7 @@ import {
     c_uint64_ptr,
     chfl_bond_order_ptr,
     chfl_cellshape_ptr,
+    chfl_match_ptr,
     chfl_property_kind_ptr,
     chfl_vector3d,
 } from './libchemfiles';
@@ -24,9 +25,34 @@ import { Matrix3, Vector3D, assert, isMatrix3, isVector3D } from './utils';
  */
 export function stackAutoclean<T>(callback: () => T): T {
     const position = lib.stackSave();
-    const value = callback();
-    lib.stackRestore(position);
-    return value;
+    HEAP_ALLOCATIONS.push([]);
+    try {
+        return callback();
+    } finally {
+        for (const ptr of HEAP_ALLOCATIONS.pop() as number[]) {
+            lib._free(ptr);
+        }
+        lib.stackRestore(position);
+    }
+}
+
+/**
+ * Arrays can be too large for the WASM stack, so they are allocated on the
+ * WASM heap instead, and freed when the enclosing `stackAutoclean` returns.
+ * This stores the allocations for each currently running `stackAutoclean`.
+ */
+const HEAP_ALLOCATIONS: number[][] = [];
+
+function heapAlloc(size: number): number {
+    const allocations = HEAP_ALLOCATIONS[HEAP_ALLOCATIONS.length - 1];
+    assert(allocations !== undefined, 'arrays must be allocated inside stackAutoclean');
+    // malloc(0) can return NULL, always allocate at least one byte
+    const ptr = lib._malloc(Math.max(size, 1));
+    if (ptr === 0) {
+        throw Error(`failed to allocate ${size} bytes in WASM memory`);
+    }
+    allocations.push(ptr);
+    return ptr;
 }
 
 /**
@@ -46,6 +72,7 @@ interface TypeMap {
     chfl_cellshape: [chfl_cellshape_ptr, CellShape];
     chfl_bond_order: [chfl_bond_order_ptr, BondOrder];
     'chfl_bond_order[]': [chfl_bond_order_ptr, BondOrder[]];
+    'chfl_match[]': [chfl_match_ptr, never];
 }
 
 /**
@@ -65,7 +92,8 @@ interface AllocOptions {
 
 /**
  * Allocate memory for the given type on the WASM stack and return a pointer
- * to it.
+ * to it. Array types (`xxx[]`) are allocated on the WASM heap instead, and
+ * freed by the enclosing {@link stackAutoclean}.
  *
  * If a `string` value is given, it will be converted to UTF8 and stored on the
  * stack. The returned pointer will point to the first character. In this case,
@@ -135,13 +163,13 @@ export function stackAlloc<T extends keyof TypeMap>(
     } else if (type.includes('[]')) {
         if (opts.count !== undefined) {
             if (type === 'char*[]') {
-                ptr = lib.stackAlloc(sizes.SIZEOF_VOID_P * opts.count) as c_char_ptr_ptr;
+                ptr = heapAlloc(sizes.SIZEOF_VOID_P * opts.count) as c_char_ptr_ptr;
             } else if (type === 'uint64_t[]') {
-                ptr = lib.stackAlloc(sizes.SIZEOF_UINT64_T * opts.count) as c_double_ptr;
+                ptr = heapAlloc(sizes.SIZEOF_UINT64_T * opts.count) as c_uint64_ptr;
             } else if (type === 'chfl_bond_order[]') {
-                ptr = lib.stackAlloc(
-                    sizes.SIZEOF_CHFL_BOND_ORDER * opts.count
-                ) as chfl_bond_order_ptr;
+                ptr = heapAlloc(sizes.SIZEOF_CHFL_BOND_ORDER * opts.count) as chfl_bond_order_ptr;
+            } else if (type === 'chfl_match[]') {
+                ptr = heapAlloc(sizes.SIZEOF_CHFL_MATCH * opts.count) as chfl_match_ptr;
             } else {
                 throw Error(`invalid array type '${type}' passed to stackAlloc`);
             }
@@ -162,6 +190,25 @@ assert(sizes.SIZEOF_CHFL_PROPERTY_KIND === 4, 'sizeof(chfl_property_kind) must b
 assert(sizes.SIZEOF_CHFL_CELLSHAPE === 4, 'sizeof(chfl_cellshape) must be 4 in WASM');
 assert(sizes.SIZEOF_CHFL_BOND_ORDER === 4, 'sizeof(chfl_bond_order) must be 4 in WASM');
 
+/**
+ * Read a 64-bit unsigned integer stored at the byte address `ptr` in WASM
+ * memory. The value is reconstructed from its two 32-bit halves, so that no
+ * BigInt is needed. Values above `2^53` lose precision.
+ */
+function readUint64(ptr: number): number {
+    const index = ptr >>> 2;
+    return lib.HEAPU32[index] + lib.HEAPU32[index + 1] * 4294967296;
+}
+
+/**
+ * Read a 64-bit signed integer stored at the byte address `ptr` in WASM
+ * memory. The low word is read unsigned, the high word signed.
+ */
+function readInt64(ptr: number): number {
+    const index = ptr >>> 2;
+    return lib.HEAPU32[index] + lib.HEAP32[index + 1] * 4294967296;
+}
+
 export function getValue<T extends keyof TypeMap>(
     ref: Ref<T>,
     opts: { count?: number } = {}
@@ -181,7 +228,7 @@ export function getValue<T extends keyof TypeMap>(
         } else if (ref.type === 'uint64_t[]') {
             const values = [];
             for (let i = 0; i < opts.count; i++) {
-                values.push(lib.getValue(current, 'i64'));
+                values.push(readUint64(current));
                 // eslint-disable-next-line @typescript-eslint/restrict-plus-operands
                 current += sizes.SIZEOF_UINT64_T;
             }
@@ -203,9 +250,9 @@ export function getValue<T extends keyof TypeMap>(
 
     // and then scalar values or fixed size array
     if (ref.type === 'uint64_t') {
-        return lib.getValue(ref.ptr, 'i64');
+        return readUint64(ref.ptr);
     } else if (ref.type === 'int64_t') {
-        return lib.getValue(ref.ptr, 'i64');
+        return readInt64(ref.ptr);
     } else if (ref.type === 'double') {
         return lib.getValue(ref.ptr, 'double');
     } else if (ref.type === 'bool') {

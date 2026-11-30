@@ -9,15 +9,13 @@ jobs:
   npm-test:
     strategy:
       matrix:
-        node-version: ['14', '16', '18']
+        node-version: ['18', '20', '22']
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v2
-      - uses: actions/setup-node@v2
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
-      - name: update npm
-        run: npm install -g npm
       - uses: bahmutov/npm-install@v1
       - name: run tests (node & web)
         run: npm test

@@ -1,15 +1,15 @@
-cmake_minimum_required(VERSION 3.10)
+cmake_minimum_required(VERSION 3.16)
 project(chemfiles.js CXX)
 
 if(NOT EMSCRIPTEN)
     message(FATAL_ERROR "This CMakeFiles.txt is intended for use with emscripten: run `emcmake cmake .`")
 endif()
 
-set(CMAKE_CXX_STANDARD 11)
+set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-cmake_policy(VERSION 3.10)
+cmake_policy(VERSION 3.16)
 
 message(STATUS "Compiling the C++ library to WASM, this can take a while")
 
@@ -24,7 +24,9 @@ if (${CMAKE_CURRENT_SOURCE_DIR} STREQUAL ${CMAKE_SOURCE_DIR})
     endif()
 endif()
 
-set(CMAKE_CXX_FLAGS "-fexceptions")
+# The bundled msgpack-c (via mmtf-cpp) uses std::remove_volatile after including only
+# <memory>/<tuple>, which the current emscripten libc++ no longer provides transitively.
+set(CMAKE_CXX_FLAGS "-fexceptions -include type_traits")
 
 # Debug-specific flags
 set(CMAKE_CXX_FLAGS_DEBUG "-O0")
@@ -54,12 +56,22 @@ else()
     message(FATAL_ERROR "Missing the chemfiles library. Please run `git submodule update --init`.")
 endif()
 
+# emscripten defines __unix__, which makes chemfiles use mmap for binary files
+# (TRR, XTC, DCD, ...). Emscripten emulates mmap by allocating and syncing the
+# whole 100MiB mapping, so use the stdio implementation instead.
+target_compile_options(chemfiles_objects PRIVATE -U__unix__)
+
 include(src/libchemfiles/exported.cmake)
 add_executable(libchemfiles src/libchemfiles/main.cpp)
 target_link_libraries(libchemfiles chemfiles)
 
 set(LIBCHEMFILES_LINKER_FLAGS "${LIBCHEMFILES_LINKER_FLAGS} -s EXPORT_NAME='loadChemfiles'")
 set(LIBCHEMFILES_LINKER_FLAGS "${LIBCHEMFILES_LINKER_FLAGS} -s NODERAWFS=1 -s MODULARIZE=1 -s EXIT_RUNTIME=1")
+set(LIBCHEMFILES_LINKER_FLAGS "${LIBCHEMFILES_LINKER_FLAGS} -s WASM_BIGINT=0")
+# use the same stack size as emscripten < 3.1.27 (the default is now 64KiB).
+# Large result arrays (selection matches, bonds, ...) are allocated on the heap
+# by the TypeScript code (see src/stack.ts)
+set(LIBCHEMFILES_LINKER_FLAGS "${LIBCHEMFILES_LINKER_FLAGS} -s STACK_SIZE=5MB")
 set(LIBCHEMFILES_LINKER_FLAGS "${LIBCHEMFILES_LINKER_FLAGS} --minify 0")
 
 set(LIBCHEMFILES_LINKER_FLAGS "${LIBCHEMFILES_LINKER_FLAGS} -s EXPORTED_FUNCTIONS=\"[${EXPORTED_FUNCTIONS}]\"")

@@ -12,4 +12,5 @@
             "chemfiles": ["dist/chemfiles"]
         }
     },
+    "exclude": ["node_modules/", "build/", "chemfiles/"],
 }

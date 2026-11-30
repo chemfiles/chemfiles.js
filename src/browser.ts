@@ -3,8 +3,16 @@
 import { FS, ready } from './misc';
 import { Trajectory } from './trajectory';
 
+const IS_NODE =
+    typeof process === 'object' &&
+    typeof process.versions === 'object' &&
+    typeof process.versions.node === 'string' &&
+    // electron renderer processes use the web version of emscripten code
+    (process as { type?: string }).type !== 'renderer';
+
 let PREFIX: string;
-if (typeof window === 'object') {
+if (!IS_NODE) {
+    // browsers and web workers use the in-memory filesystem
     PREFIX = '/chemfiles';
     ready(() => FS.mkdir(PREFIX));
 } else {
@@ -40,9 +48,9 @@ function normalizePath(path: string): string {
  * The main use case for this is enabling reading & writing files in the
  * browser.
  *
- * This is a temporary implementation for chemfiles 0.9, since this
- * functionality was added to chemfiles 0.10. In the browser this is using
- * Emscripten MEMFS; and with node this is using temporary files.
+ * This implementation does not use chemfiles' native in-memory I/O. Instead,
+ * it relies on the Emscripten filesystem: in the browser this is using MEMFS,
+ * and with node this is using temporary files.
  */
 class MemoryTrajectory extends Trajectory {
     protected constructor(path: string, mode: string, format: string) {
@@ -132,13 +140,11 @@ export class MemoryWriter extends MemoryTrajectory {
      * extension. If both `format` and `filename` are provided; `format` takes
      * precedence.
      *
-     * Before getting the file content with {@link MemoryWriter.asBlob} or
-     * {@link MemoryWriter.asUint8Array}; ensure the file is flushed with
-     * {@link MemoryWriter.close}.
+     * Before getting the file content with {@link MemoryWriter.asUint8Array},
+     * ensure the file is flushed with {@link MemoryWriter.close}.
      *
-     * @param data      buffer containing the file content
-     * @param format    format to use when reading the file
-     * @param filename  name of the file that is being read
+     * @param format    format to use when writing the file
+     * @param filename  name of the file that is being written
      */
     constructor(format: string = '', filename: string = '') {
         if (format === '' && filename === '') {

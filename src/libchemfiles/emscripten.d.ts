@@ -1,7 +1,8 @@
 declare const tag: unique symbol;
 type POINTER = number;
 
-type LLVMType = 'i8' | 'i16' | 'i32' | 'i64' | 'float' | 'double' | '*';
+// 'i64' is not supported without WASM_BIGINT
+type LLVMType = 'i8' | 'i16' | 'i32' | 'float' | 'double' | '*';
 
 export interface EmscriptenModule {
     FS: FileSystem;

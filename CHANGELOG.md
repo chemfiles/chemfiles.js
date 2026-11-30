@@ -1,0 +1,39 @@
+# Changelog
+
+## Unreleased (0.12.0-dev)
+
+The bindings now track the development version of the chemfiles C++ library
+(after 0.11.0-rc1).
+
+### Breaking changes
+
+- `Frame.step` was renamed to `Frame.index`. This is always the index of the
+  frame in the file; the simulation step (if available) is stored in the
+  `"simulation_step"` frame property.
+- `Trajectory.nsteps` was renamed to `Trajectory.size`.
+- `Trajectory.readStep()` was renamed to `Trajectory.readAt()`.
+- `addConfiguration()` was removed, since chemfiles no longer supports
+  configuration files.
+- `UnitCell.matrix` (and the `UnitCell` constructor taking a matrix) now store
+  one cell vector per row instead of per column. Cells created from lengths and
+  angles are now lower triangular instead of upper triangular.
+- Atom, residue and frame properties are now returned sorted by name.
+- Functions taking an index or a size now throw when given values larger than
+  `2^32 - 1`, instead of silently truncating them.
+
+### Fixes
+
+- chemfiles is compiled to use its stdio-based implementation for binary
+  formats (TRR, XTC, DCD, ...) instead of mmap, which emscripten emulates by
+  allocating and writing back 100MiB per open file.
+- Residue ids larger than `2^31` or negative were not correctly passed to
+  chemfiles.
+- Result arrays (selection matches, bonds, angles, ...) are now allocated on
+  the WASM heap instead of the WASM stack, which overflowed for large systems.
+  The WASM stack size is also restored to 5MiB (newer emscripten defaults to
+  64KiB).
+- `Frame.positions` and `Frame.velocities` arrays stay valid when the WASM
+  memory grows.
+- Fixed WASM stack leaks when a function throws an exception.
+- `require('chemfiles')` in node now loads the node bundle; bundlers use the
+  `browser` field to get the web bundle.
