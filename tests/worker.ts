@@ -81,6 +81,14 @@ interface BadSizeResult {
     results: { [label: string]: { thrown: ErrorInfo | string; before: FSState; after: FSState } };
 }
 
+interface RandomAccessResult {
+    size: number;
+    sameSize: boolean;
+    checked: number;
+    mismatches: number[];
+    mountGone: boolean;
+}
+
 interface WorkerReply<T> {
     error?: string;
     errorName?: string;
@@ -89,6 +97,9 @@ interface WorkerReply<T> {
 
 const NFRAMES = 5;
 const NATOMS = 8;
+// a file of several read-ahead windows, for random access
+const LONG_NFRAMES = 150;
+const LONG_NATOMS = 2000;
 
 // formats read from a Blob by the worker, and the reference result of each
 const CASES = [
@@ -150,6 +161,21 @@ function referenceFrames(bytes: Uint8Array, format: string, filename: string): F
     frame.delete();
     reader.remove();
     return { first, last, middle, size };
+}
+
+// a permutation of 0..n-1, from a fixed seed (a linear congruential generator)
+function shuffledIndices(n: number, seed: number): number[] {
+    const indices = Array.from({ length: n }, (_, i) => i);
+    let state = seed;
+    const random = (): number => {
+        state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff;
+        return state / 0x80000000;
+    };
+    for (let i = n - 1; i > 0; i--) {
+        const j = Math.floor(random() * (i + 1));
+        [indices[i], indices[j]] = [indices[j], indices[i]];
+    }
+    return indices;
 }
 
 function runWorker<T>(kind: WorkerKind, op: string, data: object): Promise<T> {
@@ -433,5 +459,29 @@ describe('BlobReader in a web worker', function () {
         console.log(
             `BlobReader open time for 2000 frames x 1000 atoms: ${reply.openMs.toFixed(2)} ms`
         );
+    });
+
+    it('reads frames in random order, and in sequence, like MemoryReader', async function () {
+        this.timeout(60000);
+        const bytes = makeFile('XTC', '', LONG_NFRAMES, LONG_NATOMS);
+        const order = shuffledIndices(LONG_NFRAMES, 42);
+        const reply = await runWorker<RandomAccessResult>('classic', 'randomAccess', {
+            blob: new Blob([bytes]),
+            bytes,
+            filename: '',
+            format: 'XTC',
+            order,
+        });
+
+        // eslint-disable-next-line no-console
+        console.log(
+            `BlobReader random access: ${reply.checked} frames checked ` +
+                `(${LONG_NFRAMES} shuffled, then in sequence) in a ${bytes.length} bytes file`
+        );
+        assert.equal(reply.size, LONG_NFRAMES, 'number of frames');
+        assert.isTrue(reply.sameSize, 'number of frames differs from MemoryReader');
+        assert.equal(reply.checked, 2 * LONG_NFRAMES, 'number of frames checked');
+        assert.deepEqual(reply.mismatches, [], 'frames differ from MemoryReader');
+        assert.isTrue(reply.mountGone, 'the file system mount point was not removed');
     });
 });

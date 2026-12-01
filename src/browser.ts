@@ -56,6 +56,8 @@ interface FSNode {
     name_next?: FSNode | null;
     // mount point information, for nodes which are mount points
     mounted?: unknown;
+    // size of the file, for the nodes of files
+    size: number;
     // children of a directory, or the Blob of a WORKERFS file
     contents: { [name: string]: FSNode } | Blob | null;
 }
@@ -68,16 +70,23 @@ interface FSInternals {
     destroyNode(node: FSNode): void;
 }
 
+// open file of WORKERFS, as passed to its stream operations
+interface FSStream {
+    node: FSNode;
+}
+
+type WorkerFSRead = (
+    this: unknown,
+    stream: FSStream,
+    buffer: Uint8Array,
+    offset: number,
+    length: number,
+    position: number
+) => number;
+
 interface WorkerFSType {
     stream_ops: {
-        read: (
-            this: unknown,
-            stream: unknown,
-            buffer: Uint8Array,
-            offset: number,
-            length: number,
-            position: number
-        ) => number;
+        read: WorkerFSRead;
     };
 }
 
@@ -88,6 +97,113 @@ const EIO = 29;
 
 let WORKER_FS_READ_PATCHED = false;
 
+// Read-ahead window of WORKERFS reads. Every read of WORKERFS is one
+// `FileReaderSync` call, which costs ~0.15 ms even for a few bytes, so chemfiles'
+// many small reads (a few bytes each) are served from a larger window.
+const READ_AHEAD_MIN = 4 * 1024;
+const READ_AHEAD_INITIAL = 64 * 1024;
+const READ_AHEAD_MAX = 4 * 1024 * 1024;
+
+interface ReadAheadWindow {
+    // position in the file of the first byte of `bytes`
+    start: number;
+    // data of the file, from `start`; shorter than the window at the end of the file
+    bytes: Uint8Array;
+    // furthest position in the file read from this window
+    reached: number;
+}
+
+interface ReadAheadState {
+    // the only window of the file, if any
+    window: ReadAheadWindow | undefined;
+    // size of the next window to read
+    windowSize: number;
+}
+
+// one state per WORKERFS node: it is released with the node, which is released
+// with the mount point
+const READ_AHEAD = new WeakMap<FSNode, ReadAheadState>();
+
+/**
+ * Size of the next window, given the size of the last one and the window which
+ * was just left. This is the same idea as the readahead of Linux: a reader
+ * which goes through the window doubles the window, and a reader which seeks
+ * over most of it halves the window. A reader in between keeps the size.
+ *
+ * A reader which skips over data (for example counting the frames of a
+ * trajectory) must not read the whole file, so the window shrinks when the
+ * skipped data is large. The reader is considered to go through the window
+ * when it reached at least half of it.
+ */
+function nextWindowSize(windowSize: number, window: ReadAheadWindow): number {
+    const used = window.reached - window.start;
+    const length = window.bytes.length;
+    if (used * 2 >= length) {
+        return Math.min(windowSize * 2, READ_AHEAD_MAX);
+    }
+    if (used * 4 <= length) {
+        return Math.max(windowSize / 2, READ_AHEAD_MIN);
+    }
+    return windowSize;
+}
+
+/**
+ * Read from a WORKERFS file, through the read-ahead window of the file. Reads
+ * are served the same way as `read` would serve them: nothing after the end of
+ * the file, and `buffer` is written at `offset`.
+ */
+function readThroughWindow(
+    read: WorkerFSRead,
+    self: unknown,
+    stream: FSStream,
+    buffer: Uint8Array,
+    offset: number,
+    length: number,
+    position: number
+): number {
+    const node = stream.node;
+    if (position >= node.size) {
+        return 0;
+    }
+    const count = Math.min(length, node.size - position);
+    if (count <= 0) {
+        return 0;
+    }
+    if (count > READ_AHEAD_MAX) {
+        return read.call(self, stream, buffer, offset, length, position);
+    }
+
+    let state = READ_AHEAD.get(node);
+    if (state === undefined) {
+        state = { window: undefined, windowSize: READ_AHEAD_INITIAL };
+        READ_AHEAD.set(node, state);
+    }
+
+    let current = state.window;
+    if (
+        current === undefined ||
+        position < current.start ||
+        position + count > current.start + current.bytes.length
+    ) {
+        // the read is not in the window: read a new one, starting at `position`
+        if (current !== undefined) {
+            state.windowSize = nextWindowSize(state.windowSize, current);
+        }
+        state.window = undefined;
+        const size = Math.min(Math.max(count, state.windowSize), node.size - position);
+        const data = new Uint8Array(size);
+        const bytesRead = read.call(self, stream, data, 0, size, position);
+        current = { start: position, bytes: data.subarray(0, bytesRead), reached: position };
+        state.window = current;
+    }
+
+    const from = position - current.start;
+    const n = Math.min(count, current.bytes.length - from);
+    buffer.set(current.bytes.subarray(from, from + n), offset);
+    current.reached = Math.max(current.reached, position + n);
+    return n;
+}
+
 /**
  * Make the errors thrown by `FileReaderSync` (`DOMException`) into I/O errors
  * which chemfiles can handle.
@@ -96,6 +212,8 @@ let WORKER_FS_READ_PATCHED = false;
  * cleanup code: the file stream is then never closed, and keeps the `Blob`
  * alive. With an `FS.ErrnoError`, chemfiles reports a regular file error and
  * closes the stream.
+ *
+ * Reads go through a read-ahead window (see {@link readThroughWindow}).
  */
 function patchWorkerFSRead(): void {
     if (WORKER_FS_READ_PATCHED) {
@@ -108,7 +226,7 @@ function patchWorkerFSRead(): void {
     const read = streamOps.read;
     streamOps.read = function (this: unknown, stream, buffer, offset, length, position) {
         try {
-            return read.call(this, stream, buffer, offset, length, position);
+            return readThroughWindow(read, this, stream, buffer, offset, length, position);
         } catch (error) {
             if (isErrnoError(error)) {
                 throw error;

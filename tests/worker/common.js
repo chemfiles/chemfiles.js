@@ -278,6 +278,65 @@
         return { results };
     }
 
+    // Frames read through BlobReader in the given order, then in sequence, must
+    // have the positions of MemoryReader on the same bytes. The reads cross the
+    // read-ahead windows of the file, and go back and forth in it.
+    async function randomAccessOp(chemfiles, message) {
+        const { blob, bytes, format, filename, order } = message;
+        const memory = new chemfiles.MemoryReader(bytes, format, filename);
+        const reader = new chemfiles.BlobReader(blob, format, filename);
+        const expected = new chemfiles.Frame();
+        const actual = new chemfiles.Frame();
+
+        const size = reader.size;
+        const mismatches = [];
+        let checked = 0;
+
+        const check = (index) => {
+            checked++;
+            memory.readAt(index, expected);
+            reader.readAt(index, actual);
+            const a = copyPositions(actual);
+            const e = copyPositions(expected);
+            let same = a.length === e.length;
+            for (let i = 0; same && i < e.length; i++) {
+                for (let c = 0; c < 3; c++) {
+                    if (a[i][c] !== e[i][c]) {
+                        same = false;
+                    }
+                }
+            }
+            if (!same && mismatches.length < 10) {
+                mismatches.push(index);
+            }
+        };
+
+        const sequence = [];
+        for (let i = 0; i < memory.size; i++) {
+            sequence.push(i);
+        }
+        for (const index of order) {
+            check(index);
+        }
+        for (const index of sequence) {
+            check(index);
+        }
+
+        const result = {
+            size,
+            sameSize: size === memory.size,
+            checked,
+            mismatches,
+            mountGone: false,
+        };
+        expected.delete();
+        actual.delete();
+        reader.close();
+        memory.remove();
+        result.mountGone = fsState(chemfiles.FS).blobDirs === 0;
+        return result;
+    }
+
     const OPS = {
         read: readOp,
         leak: leakOp,
@@ -285,6 +344,7 @@
         names: namesOp,
         specialNames: specialNamesOp,
         badSize: badSizeOp,
+        randomAccess: randomAccessOp,
     };
 
     // Entry point, called by the worker scripts with the `chemfiles` namespace.

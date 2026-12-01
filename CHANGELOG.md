@@ -12,6 +12,11 @@ The bindings now track the development version of the chemfiles C++ library
   Emscripten's `WORKERFS`. It is meant for files too large to copy: for files
   that fit in memory, `MemoryReader` is faster. Close it with `close()`, and do
   not modify the file while it is open.
+- `BlobReader` reads ahead in the file, in windows of 4 KiB to 4 MiB which grow
+  when the file is read in sequence and shrink when data is skipped. This makes
+  counting the frames of an XTC file in a web worker about 25 times faster (2.3 s
+  to 0.09 s for a 108 MB file of 10,002 frames), and decoding it faster by
+  reducing the number of `FileReaderSync` calls.
 - `ready()` can be awaited: without a callback, it returns a Promise. The WASM
   code is now compiled the first time `ready()` is called, not when the module
   is imported. Exceptions thrown by queued callbacks are logged, and the other
