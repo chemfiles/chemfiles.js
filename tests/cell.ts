@@ -84,6 +84,15 @@ describe('UnitCell', () => {
         cell.delete();
     });
 
+    it('has a lower triangular matrix with cell vectors as rows for triclinic cells', () => {
+        const cell = new UnitCell([10, 10, 10], [90, 90, 60]);
+        assert.equal(cell.shape, CellShape.Triclinic);
+        assert.arrayEqual(cell.matrix[0], [10, 0, 0], 1e-12);
+        assert.arrayEqual(cell.matrix[1], [5, 8.660254037844386, 0], 1e-12);
+        assert.arrayEqual(cell.matrix[2], [0, 0, 10], 1e-12);
+        cell.delete();
+    });
+
     it('can wrap vectors', () => {
         const cell = new UnitCell([2, 2, 3]);
         assert.arrayEqual(cell.wrap([1.5, 2.5, -5]), [-0.5, 0.5, 1], 1e-12);

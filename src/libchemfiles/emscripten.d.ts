@@ -1,10 +1,12 @@
 declare const tag: unique symbol;
 type POINTER = number;
 
-type LLVMType = 'i8' | 'i16' | 'i32' | 'i64' | 'float' | 'double' | '*';
+// 'i64' is not supported without WASM_BIGINT
+type LLVMType = 'i8' | 'i16' | 'i32' | 'float' | 'double' | '*';
 
 export interface EmscriptenModule {
     FS: FileSystem;
+    WORKERFS: FileSystemType;
 
     HEAP8: Int8Array;
     HEAP16: Int16Array;
@@ -93,7 +95,7 @@ export interface FileSystem {
 
     llseek(stream: FileSystemStream, offset: number, whence: 0 | 1 | 2): void;
     read(stream: FileSystemStream, buffer: Uint8Array, offset: number, length: number, position?: number): void;
-    write(stream: FileSystemStream, buffer: Uint8Array, offset: number, length: number, position?: number): void;
+    write(stream: FileSystemStream, buffer: Uint8Array, offset: number, length: number, position?: number): number;
 
     readFile(path: string, opts?: {flags?: OpenFlags}): Uint8Array;
     readFile(path: string, opts?: {encoding: 'binary', flags?: OpenFlags}): Uint8Array;

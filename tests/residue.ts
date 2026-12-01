@@ -38,6 +38,12 @@ describe('Residue', () => {
         assert.equal(residueNegativeId.id, -17);
         residueNegativeId.delete();
 
+        for (const id of [2 ** 31, 2 ** 33 + 5, -(2 ** 40) - 3, Number.MAX_SAFE_INTEGER]) {
+            const residueLargeId = new Residue('bar', id);
+            assert.equal(residueLargeId.id, id);
+            residueLargeId.delete();
+        }
+
         const residueNoId = new Residue('foo');
         disableWarnings(() => {
             assert.equal(residueNoId.id, undefined);
@@ -120,7 +126,7 @@ describe('Residue', () => {
         residue.set('foo', '56');
         assert.equal(residue.get('foo'), '56');
 
-        assert.deepEqual(residue.properties(), ['hey', 'bar', 'baz', 'foo']);
+        assert.deepEqual(residue.properties(), ['bar', 'baz', 'foo', 'hey']);
 
         residue.delete();
     });

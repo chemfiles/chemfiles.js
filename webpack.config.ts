@@ -15,6 +15,11 @@ const defaultConfig: webpack.Configuration = {
     },
 
     plugins: [
+        // emscripten output uses `require('node:fs')` and friends, map them
+        // to the plain module names so they go through `resolve.fallback`
+        new webpack.NormalModuleReplacementPlugin(/^node:/, (resource: { request: string }) => {
+            resource.request = resource.request.replace(/^node:/, '');
+        }),
         new CopyPlugin({
             // copy src/libchemfiles/index.d.ts to dist/src/libchemfiles/index.d.ts
             // so that dts-bundle-generator can find it
@@ -30,6 +35,7 @@ const defaultConfig: webpack.Configuration = {
             fs: false,
             os: false,
             path: false,
+            tty: false,
             util: false,
             vm: false,
         },
@@ -55,7 +61,48 @@ const web: webpack.Configuration = {
         libraryTarget: 'umd',
         path: path.resolve(__dirname, 'dist'),
     },
+    resolve: {
+        ...defaultConfig.resolve,
+        fallback: {
+            ...defaultConfig.resolve?.fallback,
+            // emscripten's PATH implementation uses the node path module
+            path: require.resolve('path-browserify'),
+        },
+    },
     target: 'web',
 };
 
-module.exports = [node, web];
+const esm: webpack.Configuration = {
+    ...web,
+    // the ES module entry adds a default export (the namespace object) on top
+    // of the named exports from src/index.ts
+    entry: {
+        chemfiles: './src/esm.ts',
+    },
+    experiments: {
+        outputModule: true,
+    },
+    module: {
+        rules: [
+            {
+                test: /\.ts?$/,
+                loader: 'ts-loader',
+                // ES module syntax is needed for webpack to emit real exports
+                options: {
+                    configFile: 'tsconfig-build.json',
+                    compilerOptions: { module: 'esnext', moduleResolution: 'node' },
+                },
+            },
+        ],
+    },
+    output: {
+        filename: '[name].mjs',
+        library: {
+            type: 'module',
+        },
+        module: true,
+        path: path.resolve(__dirname, 'dist'),
+    },
+};
+
+module.exports = [node, web, esm];

@@ -1,4 +1,4 @@
-import { CHFL_TOPOLOGY } from './libchemfiles';
+import { CHFL_ATOM, CHFL_TOPOLOGY, c_char_ptr } from './libchemfiles';
 import {
     CHFL_BOND_AMIDE,
     CHFL_BOND_AROMATIC,
@@ -10,7 +10,7 @@ import {
     CHFL_BOND_UNKNOWN,
     chfl_bond_order,
 } from './libchemfiles';
-import { lib } from './misc';
+import { lastError, lib } from './misc';
 
 import { Atom } from './atom';
 import { Pointer } from './c_ptr';
@@ -18,6 +18,18 @@ import { Residue } from './residue';
 
 import { getValue, stackAlloc, stackAutoclean } from './stack';
 import { assert, check, isUnsignedInteger } from './utils';
+
+/**
+ * Allocate a string buffer of `size` bytes on the WASM heap. Atom names can be
+ * much larger than the WASM stack, so the stack cannot be used for them.
+ */
+function allocBuffer(size: number): c_char_ptr {
+    const ptr = lib._malloc(size) as c_char_ptr;
+    if (ptr === 0) {
+        throw Error(`failed to allocate ${size} bytes in WASM memory`);
+    }
+    return ptr;
+}
 
 /**
  * A {@link BondOrder} describe the order of a bond (single, double, etc.).
@@ -249,6 +261,143 @@ export class Topology extends Pointer<CHFL_TOPOLOGY, never> {
         assert(isUnsignedInteger(index), 'atom index should be a positive integer');
         const ptr = lib._chfl_atom_from_topology(this.ptr, index, 0);
         return Atom.__from_ptr(ptr, false);
+    }
+
+    /**
+     * Get the names of all the atoms in this {@link Topology}, in order.
+     *
+     * This is a JavaScript convenience method returning every name at once. It
+     * makes one C call per atom, so the cost grows linearly with the number of
+     * atoms. It also works on the read-only topology returned by
+     * {@link Frame.topology}.
+     *
+     * ```typescript doctest
+     * const topology = new chemfiles.Topology();
+     * assert.deepEqual(topology.atomNames(), []);
+     *
+     * let atom = new chemfiles.Atom('H1', 'H');
+     * topology.addAtom(atom);
+     * atom.delete();
+     *
+     * atom = new chemfiles.Atom('O2', 'O');
+     * topology.addAtom(atom);
+     * atom.delete();
+     *
+     * assert.deepEqual(topology.atomNames(), ['H1', 'O2']);
+     * topology.delete();
+     * ```
+     * &nbsp;
+     * ```typescript doctest
+     * // also works on the const topology returned by a frame
+     * const frame = new chemfiles.Frame();
+     * const atom = new chemfiles.Atom('Fe-3', 'Fe');
+     * frame.addAtom(atom, [0, 0, 0]);
+     * atom.delete();
+     *
+     * const topology = frame.topology();
+     * assert.deepEqual(topology.atomNames(), ['Fe-3']);
+     * topology.delete();
+     * frame.delete();
+     * ```
+     */
+    public atomNames(): string[] {
+        return this.atomStrings((atom, ptr, size) =>
+            check(lib._chfl_atom_name(atom, ptr, size, 0))
+        );
+    }
+
+    /**
+     * Get the types of all the atoms in this {@link Topology}, in order.
+     *
+     * This is a JavaScript convenience method returning every type at once. It
+     * makes one C call per atom, so the cost grows linearly with the number of
+     * atoms. It also works on the read-only topology returned by
+     * {@link Frame.topology}.
+     *
+     * ```typescript doctest
+     * const topology = new chemfiles.Topology();
+     * assert.deepEqual(topology.atomTypes(), []);
+     *
+     * let atom = new chemfiles.Atom('H1', 'H');
+     * topology.addAtom(atom);
+     * atom.delete();
+     *
+     * atom = new chemfiles.Atom('O2', 'Ow');
+     * topology.addAtom(atom);
+     * atom.delete();
+     *
+     * assert.deepEqual(topology.atomTypes(), ['H', 'Ow']);
+     * topology.delete();
+     * ```
+     * &nbsp;
+     * ```typescript doctest
+     * // also works on the const topology returned by a frame
+     * const frame = new chemfiles.Frame();
+     * const atom = new chemfiles.Atom('Fe-3', 'Fe');
+     * frame.addAtom(atom, [0, 0, 0]);
+     * atom.delete();
+     *
+     * const topology = frame.topology();
+     * assert.deepEqual(topology.atomTypes(), ['Fe']);
+     * topology.delete();
+     * frame.delete();
+     * ```
+     */
+    public atomTypes(): string[] {
+        return this.atomStrings((atom, ptr, size) =>
+            check(lib._chfl_atom_type(atom, ptr, size, 0))
+        );
+    }
+
+    /**
+     * Read a string property of every atom in this topology. `read` fills the
+     * string buffer for the given atom.
+     */
+    private atomStrings(read: (atom: CHFL_ATOM, ptr: c_char_ptr, size: number) => void): string[] {
+        const count = this.size;
+        const values: string[] = [];
+
+        // one string buffer is shared by all the atoms, and only grown when a
+        // value does not fit in it. It lives on the WASM heap rather than the
+        // stack, since atom names can be larger than the WASM stack.
+        let size = 128;
+        let buffer = allocBuffer(size);
+        try {
+            for (let i = 0; i < count; i++) {
+                // chfl_atom_from_topology takes a non-const topology pointer in the C
+                // API, but we only read through the returned atom, so it is safe to
+                // pass the const pointer. This allows using const topologies too.
+                const atom = lib._chfl_atom_from_topology(this.const_ptr, i, 0);
+                if (atom === 0) {
+                    throw Error(lastError());
+                }
+
+                try {
+                    // the value fits if the C side did not write the last byte of the
+                    // buffer, so clear it before each read
+                    let fits = false;
+                    while (!fits) {
+                        lib.HEAP8[buffer + size - 2] = 0;
+                        read(atom, buffer, size);
+                        fits = lib.HEAP8[buffer + size - 2] === 0;
+                        if (!fits) {
+                            size *= 2;
+                            // set buffer to NULL before allocating, so that the
+                            // finally block does not free it twice if malloc fails
+                            lib._free(buffer);
+                            buffer = 0 as c_char_ptr;
+                            buffer = allocBuffer(size);
+                        }
+                    }
+                    values.push(lib.UTF8ToString(buffer));
+                } finally {
+                    lib._chfl_free(atom);
+                }
+            }
+        } finally {
+            lib._free(buffer);
+        }
+        return values;
     }
 
     /**

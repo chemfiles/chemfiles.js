@@ -33,13 +33,15 @@ export enum CellShape {
  * and `c`; and gamma as the angle between `a` and `b`.
  *
  * A cell also has a matricial representation, by projecting the three base
- * vector into an orthonormal base. We choose to represent such matrix as an
- * upper triangular matrix:
+ * vector into an orthonormal base. Each cell vector is stored as one row of
+ * the matrix. When the cell is created from lengths and angles, the matrix is
+ * lower triangular: the cell is oriented so that `a` lies along the x axis and
+ * `b` lies in the xy plane.
  *
  * ```
- * | a_x   b_x   c_x |
- * |  0    b_y   c_y |
- * |  0     0    c_z |
+ * | a_x   0     0   |
+ * | b_x   b_y   0   |
+ * | c_x   c_y   c_z |
  * ```
  */
 export class UnitCell extends Pointer<CHFL_CELL, never> {
@@ -135,7 +137,7 @@ export class UnitCell extends Pointer<CHFL_CELL, never> {
      * cell.delete();
      * ```
      *
-     * @param matrix matrix containing the three cell vectors
+     * @param matrix matrix containing the three cell vectors, one per row
      */
     constructor(matrix: Matrix3);
 
@@ -294,13 +296,23 @@ export class UnitCell extends Pointer<CHFL_CELL, never> {
 
     /**
      * Get the matricial representation of this {@link UnitCell}, i.e. the
-     * matrix containing the cell vectors as columns.
+     * matrix containing the cell vectors as rows. For cells created from
+     * lengths and angles, the matrix is lower triangular: `a` is along the x
+     * axis and `b` is in the xy plane.
      *
      * ```typescript doctest
      * const cell = new chemfiles.UnitCell([10, 20, 33]);
      * assert.arrayEqual(cell.matrix[0], [10,  0, 0], 1e-12);
      * assert.arrayEqual(cell.matrix[1], [ 0, 20, 0], 1e-12);
      * assert.arrayEqual(cell.matrix[2], [ 0,  0, 33], 1e-12);
+     * cell.delete();
+     * ```
+     * &nbsp;
+     * ```typescript doctest
+     * const cell = new chemfiles.UnitCell([10, 10, 10], [90, 90, 60]);
+     * assert.arrayEqual(cell.matrix[0], [10, 0, 0], 1e-12);
+     * assert.arrayEqual(cell.matrix[1], [5, 8.660254037844386, 0], 1e-12);
+     * assert.arrayEqual(cell.matrix[2], [0, 0, 10], 1e-12);
      * cell.delete();
      * ```
      */

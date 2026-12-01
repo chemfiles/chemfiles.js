@@ -10,6 +10,29 @@ import { getValue, stackAlloc, stackAutoclean } from './stack';
 import { assert, autogrowStrBuffer, check, isUnsignedInteger } from './utils';
 
 /**
+ * A trajectory already opened by the bindings, which the {@link Trajectory}
+ * constructor wraps instead of opening a path. This is internal to the bindings.
+ *
+ * @internal
+ */
+export class AdoptedTrajectory {
+    constructor(readonly ptr: CHFL_TRAJECTORY) {}
+}
+
+/** Open the file at `path` with the given `mode` and optional `format`. */
+function openPath(path: string, mode: string, format?: string): CHFL_TRAJECTORY {
+    return stackAutoclean(() => {
+        const pathRef = stackAlloc('char*', { initial: path });
+        if (format === undefined) {
+            return lib._chfl_trajectory_open(pathRef.ptr, mode.charCodeAt(0));
+        } else {
+            const formatRef = stackAlloc('char*', { initial: format });
+            return lib._chfl_trajectory_with_format(pathRef.ptr, mode.charCodeAt(0), formatRef.ptr);
+        }
+    });
+}
+
+/**
  * A {@link Trajectory} represent a physical file, from which we can read
  * {@link Frame}.
  */
@@ -46,24 +69,16 @@ export class Trajectory extends Pointer<CHFL_TRAJECTORY, { jsPath: string }> {
      * @param mode   whether to open the file in read, write or append mode
      * @param format format to use when reading the file
      */
-    constructor(path: string, mode: string = 'r', format?: string) {
-        const ptr = stackAutoclean(() => {
-            const pathRef = stackAlloc('char*', { initial: path });
-            if (format === undefined) {
-                return lib._chfl_trajectory_open(pathRef.ptr, mode.charCodeAt(0));
-            } else {
-                const formatRef = stackAlloc('char*', { initial: format });
-                return lib._chfl_trajectory_with_format(
-                    pathRef.ptr,
-                    mode.charCodeAt(0),
-                    formatRef.ptr
-                );
-            }
-        });
+    constructor(path: string, mode?: string, format?: string);
+    /** @internal */
+    constructor(path: string | AdoptedTrajectory, mode?: string, format?: string);
+    constructor(path: string | AdoptedTrajectory, mode: string = 'r', format?: string) {
+        const ptr = path instanceof AdoptedTrajectory ? path.ptr : openPath(path, mode, format);
         super(ptr, false, 'Trajectory');
         // Store the path used to open the trajectory directly in javascript
-        // to enable the MemoryTrajectory use case (cf browser.ts)
-        this._extra.jsPath = path;
+        // to enable the MemoryTrajectory use case (cf browser.ts). An adopted
+        // trajectory has no path: its owner sets it.
+        this._extra.jsPath = typeof path === 'string' ? path : '';
     }
 
     /**
@@ -84,24 +99,24 @@ export class Trajectory extends Pointer<CHFL_TRAJECTORY, { jsPath: string }> {
     }
 
     /**
-     * Get the current number of steps in this {@link Trajectory}
+     * Get the current number of frames in this {@link Trajectory}
      *
      * ```typescript
      * const trajectory = new chemfiles.Trajectory('path/to/file.pdb');
-     * assert.equal(trajectory.nsteps, 32);
+     * assert.equal(trajectory.size, 32);
      * trajectory.close();
      * ```
      */
-    get nsteps(): number {
+    get size(): number {
         return stackAutoclean(() => {
             const value = stackAlloc('uint64_t');
-            check(lib._chfl_trajectory_nsteps(this.const_ptr, value.ptr));
+            check(lib._chfl_trajectory_size(this.const_ptr, value.ptr));
             return getValue(value);
         });
     }
 
     /**
-     * Read the next step of this {@link Trajectory} in the provided `frame`.
+     * Read the next frame of this {@link Trajectory} in the provided `frame`.
      *
      * ```typescript
      * const trajectory = new chemfiles.Trajectory('trajectory.xyz');
@@ -121,28 +136,29 @@ export class Trajectory extends Pointer<CHFL_TRAJECTORY, { jsPath: string }> {
     }
 
     /**
-     * Read a specific `step` of this {@link Trajectory} in the provided `frame`.
+     * Read a specific frame `index` of this {@link Trajectory} in the provided
+     * `frame`.
      *
      * ```typescript
      * const trajectory = new chemfiles.Trajectory('trajectory.xyz');
      * const frame = new chemfiles.Frame();
      *
-     * trajectory.readStep(13, frame);
+     * trajectory.readAt(13, frame);
      * // [...]
      *
-     * trajectory.readStep(8, frame);
+     * trajectory.readAt(8, frame);
      *  // [...]
      *
      * frame.delete();
      * trajectory.close();
      * ```
      *
-     * @param step  step (starting at 0) to read from the trajectory
+     * @param index index (starting at 0) of the frame to read from the trajectory
      * @param frame frame to be filled with data from the trajectory
      */
-    public readStep(step: number, frame: Frame): void {
-        assert(isUnsignedInteger(step), 'step must be an unsigned integer');
-        check(lib._chfl_trajectory_read_step(this.ptr, step, 0, frame.ptr));
+    public readAt(index: number, frame: Frame): void {
+        assert(isUnsignedInteger(index), 'index must be an unsigned integer');
+        check(lib._chfl_trajectory_read_at(this.ptr, index, 0, frame.ptr));
     }
 
     /**

@@ -1,0 +1,20 @@
+data_test
+_audit_conform.dict_name mmcif_pdbx.dic
+_cell.length_a 10.0
+_cell.length_b 10.0
+_cell.length_c 10.0
+_cell.angle_alpha 90
+_cell.angle_beta 90
+_cell.angle_gamma 90
+loop_
+_atom_site.id
+_atom_site.type_symbol
+_atom_site.label_atom_id
+_atom_site.label_comp_id
+_atom_site.label_asym_id
+_atom_site.label_seq_id
+_atom_site.Cartn_x
+_atom_site.Cartn_y
+_atom_site.Cartn_z
+1 C C ALA A 1 1.0 2.0 3.0
+2 O O ALA A 1 4.0 5.0 6.0

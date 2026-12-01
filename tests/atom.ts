@@ -130,7 +130,7 @@ describe('Atom', () => {
         atom.set('foo', '56');
         assert.equal(atom.get('foo'), '56');
 
-        assert.deepEqual(atom.properties(), ['hey', 'bar', 'baz', 'foo']);
+        assert.deepEqual(atom.properties(), ['bar', 'baz', 'foo', 'hey']);
 
         atom.delete();
     });

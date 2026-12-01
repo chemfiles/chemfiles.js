@@ -30,11 +30,33 @@ child_process.execSync('node sizeof.js', {
     stdio: [0, fs.openSync(path.join(LIBDIR, 'wasm-sizes.ts'), 'w'), 'pipe'],
 });
 
-// small edit to the compiled code to allow access to NODERAWFS in node, while
-// keeping the same file working in browsers
+// small edits to the compiled code to allow access to NODERAWFS in node, while
+// keeping the same file working in browsers (where the default in-memory
+// filesystem is used instead). In browsers, `require("node:path")` is
+// provided by path-browserify through webpack (see webpack.config.ts).
 let content = fs.readFileSync(path.join(BUILDIR, 'libchemfiles.js'), { encoding: 'utf8' });
-const replace = 'throw new Error("NODERAWFS is currently only supported on Node.js environment.");';
-content = content.replace(replace, '');
+function patch(search: string, replace: string) {
+    if (!content.includes(search)) {
+        throw new Error(
+            `could not find '${search}' in build/libchemfiles.js: the emscripten output changed, update scripts/build-libchemfiles.ts`
+        );
+    }
+    content = content.replace(search, replace);
+}
+
+// remove the error when running outside of node
+patch('throw new Error("NODERAWFS is currently only supported on Node.js environment.");', '');
+
+// only replace the in-memory filesystem with NODERAWFS when running in node
+const NODERAWFS_OVERRIDE = `for (const [key, value] of Object.entries(NODERAWFS)) {
+  FS[key] = _wrapNodeError(value);
+}
+
+for (const [key, value] of Object.entries(NODERAWFS_stream_funcs)) {
+  FS[key] = _wrapNodeStreamFunc(value, FS[key]);
+}`;
+patch(NODERAWFS_OVERRIDE, `if (ENVIRONMENT_IS_NODE) {\n${NODERAWFS_OVERRIDE}\n}`);
+
 fs.writeFileSync(path.join(LIBDIR, 'libchemfiles.js'), content);
 
 // eslint-disable-next-line no-console

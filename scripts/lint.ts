@@ -20,15 +20,16 @@ function capiFunctions(options?: { only_chfl_status: boolean }): Set<string> {
 
     const functions = new Set<string>();
     for (const line of content.split('\n')) {
-        if (line.startsWith('export declare function')) {
-            const name = line.split(' ')[3].split('(')[0];
-            const rettype = line.split('): ')[1].split(';')[0];
-            if (name.startsWith('_chfl_')) {
-                if (options && options.only_chfl_status && rettype !== 'chfl_status') {
-                    continue;
-                }
-                functions.add(name);
+        // functions are declared as methods of the `ChemfilesModule` interface,
+        // like `    _chfl_atom_mass(atom: CHFL_ATOM, mass: c_double_ptr): chfl_status;`
+        const decl = line.trim();
+        if (decl.startsWith('_chfl_') && decl.includes('(') && decl.includes('): ')) {
+            const name = decl.split('(')[0];
+            const rettype = decl.slice(decl.lastIndexOf('): ') + 3).split(';')[0];
+            if (options && options.only_chfl_status && rettype !== 'chfl_status') {
+                continue;
             }
+            functions.add(name);
         }
     }
     return functions;
@@ -55,12 +56,20 @@ function usedFunctions(): Set<string> {
     return functions;
 }
 
+/// C API functions which are intentionally not used by the bindings. This
+/// mirrors the `IGNORED` list in `check-used-functions.py`.
+const IGNORED = new Set<string>([
+    '_chfl_trajectory_close',
+    '_chfl_trajectory_memory_writer',
+    '_chfl_trajectory_memory_buffer',
+]);
+
 /// Check that all C API functions are used in the bindings
 function allFunctionAreUsed() {
     const all = capiFunctions();
     const used = usedFunctions();
     for (const fn of all.values()) {
-        if (!used.has(fn)) {
+        if (!used.has(fn) && !IGNORED.has(fn)) {
             error(`function ${fn} is not used`);
         }
     }

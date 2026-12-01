@@ -49,6 +49,53 @@ export interface Array3D {
     [i: number]: Vector3D;
     /** @hidden */
     [Symbol.iterator](): Generator<Vector3D, void, void>;
+
+    /**
+     * Get a flat `Float64Array` view of this array, with `3 * length` values
+     * laid out as `x0, y0, z0, x1, y1, z1, ...`. The view is zero-copy: it
+     * points directly into WASM memory, and writing to it modifies the
+     * {@link Frame}.
+     *
+     * **Lifetime**: the view, and this Array3D, are only valid until the frame
+     * storage changes: resizing the frame, adding or removing atoms, reading a
+     * new frame into it, or deleting it. After any of these, get
+     * `frame.positions` (or `frame.velocities`) again. The view must also be
+     * obtained again (by calling `asFloat64Array()` again) after WASM memory
+     * grows, which can happen during any chemfiles call that allocates memory;
+     * a previously returned `Float64Array` is detached at that point.
+     *
+     * To keep the data around, use `.slice()` to get a copy. When sending the
+     * data to another thread, transfer the buffer of this copy instead of
+     * posting the view itself: posting a view clones its whole backing WASM
+     * buffer.
+     *
+     * ```typescript
+     * const copy = frame.positions.asFloat64Array().slice();
+     * worker.postMessage(copy, [copy.buffer]);
+     * ```
+     *
+     * ```typescript doctest
+     * const frame = new chemfiles.Frame();
+     * frame.resize(3);
+     * frame.positions[1] = [1, 2, 3];
+     *
+     * const flat = frame.positions.asFloat64Array();
+     * assert.equal(flat.length, 9);
+     * assert.deepEqual(Array.from(flat.slice(3, 6)), [1, 2, 3]);
+     *
+     * // writing through the view modifies the frame
+     * flat[7] = 22;
+     * assert.arrayEqual(frame.positions[2], [0, 22, 0]);
+     *
+     * // keep a copy which is not affected by later changes
+     * const copy = flat.slice();
+     * flat[0] = -1;
+     * assert.equal(copy[0], 0);
+     *
+     * frame.delete();
+     * ```
+     */
+    asFloat64Array(): Float64Array;
 }
 
 /**
@@ -57,17 +104,26 @@ export interface Array3D {
  */
 function createArray3D(ptr: chfl_vector3d, length: number): Array3D {
     const start = ptr / sizes.SIZEOF_DOUBLE;
-    const buffer = lib.HEAPF64.subarray(start, start + 3 * length);
+    // WASM memory growth (from any allocation) replaces lib.HEAPF64 and
+    // detaches existing views, so re-create the view when this happens
+    let view = lib.HEAPF64.subarray(start, start + 3 * length);
+    const buffer = () => {
+        if (view.buffer !== lib.HEAPF64.buffer) {
+            view = lib.HEAPF64.subarray(start, start + 3 * length);
+        }
+        return view;
+    };
+
     const iterator = function* () {
         for (let i = 0; i < length; i++) {
-            yield buffer.subarray(3 * i, 3 * i + 3);
+            yield buffer().subarray(3 * i, 3 * i + 3);
         }
     };
 
     const object = {
-        __buffer: buffer,
         length: length,
         [Symbol.iterator]: iterator,
+        asFloat64Array: (): Float64Array => buffer(),
     };
 
     return new Proxy(object, {
@@ -79,7 +135,7 @@ function createArray3D(ptr: chfl_vector3d, length: number): Array3D {
                 if (!isUnsignedInteger(i)) {
                     return undefined;
                 } else {
-                    return self.__buffer.subarray(3 * i, 3 * i + 3);
+                    return buffer().subarray(3 * i, 3 * i + 3);
                 }
             }
         },
@@ -88,7 +144,7 @@ function createArray3D(ptr: chfl_vector3d, length: number): Array3D {
             if (!isUnsignedInteger(i) || value.length !== 3) {
                 return false;
             } else {
-                self.__buffer.set(value, 3 * i);
+                buffer().set(value, 3 * i);
                 return true;
             }
         },
@@ -152,37 +208,40 @@ export class Frame extends Pointer<CHFL_FRAME, never> {
     }
 
     /**
-     * Get the step of this {@link Frame}, i.e. the frame number in the
-     * trajectory.
+     * Get the index of this {@link Frame}, i.e. the frame number in the
+     * trajectory file it was read from.
+     *
+     * The simulation step (if any) is not stored in the index: it is available
+     * in the `simulation_step` property of the frame instead.
      *
      * ```typescript doctest
      * const frame = new chemfiles.Frame();
-     * assert.equal(frame.step, 0);
+     * assert.equal(frame.index, 0);
      * frame.delete();
      * ```
      */
-    get step(): number {
+    get index(): number {
         return stackAutoclean(() => {
             const value = stackAlloc('uint64_t');
-            check(lib._chfl_frame_step(this.const_ptr, value.ptr));
+            check(lib._chfl_frame_index(this.const_ptr, value.ptr));
             return getValue(value);
         });
     }
 
     /**
-     * Set the step of this {@link Frame} to the given `value`.
+     * Set the index of this {@link Frame} to the given `value`.
      *
      * ```typescript doctest
      * const frame = new chemfiles.Frame();
-     * frame.step = 42
-     * assert.equal(frame.step, 42);
+     * frame.index = 42;
+     * assert.equal(frame.index, 42);
      * frame.delete();
      * ```
-     * @param  value new value for this frame step
+     * @param  value new value for this frame index
      */
-    set step(value: number) {
-        assert(isUnsignedInteger(value), 'step value should be a positive integer');
-        check(lib._chfl_frame_set_step(this.ptr, value, 0));
+    set index(value: number) {
+        assert(isUnsignedInteger(value), 'index value should be a positive integer');
+        check(lib._chfl_frame_set_index(this.ptr, value, 0));
     }
 
     /**
@@ -244,7 +303,8 @@ export class Frame extends Pointer<CHFL_FRAME, never> {
      * If the frame is resized (by writing to it, calling {@link Frame.resize}
      * {@link Frame.addAtom} or {@link Frame.remove}), the array is invalidated,
      * and accessing it can produce random results, even in unrelated parts of
-     * the code
+     * the code. Individual vectors (`positions[i]`) are views into WASM memory
+     * and should not be stored: they can become empty after any allocation.
      *
      * ```typescript doctest
      * const frame = new chemfiles.Frame();
@@ -293,7 +353,8 @@ export class Frame extends Pointer<CHFL_FRAME, never> {
      * If the frame is resized (by writing to it, calling {@link Frame.resize}
      * {@link Frame.addAtom} or {@link Frame.remove}), the array is invalidated,
      * and accessing it can produce random results, even in unrelated parts of
-     * the code.
+     * the code. Individual vectors (`velocities[i]`) are views into WASM memory
+     * and should not be stored: they can become empty after any allocation.
      *
      * ```typescript doctest
      * const frame = new chemfiles.Frame();
@@ -570,8 +631,8 @@ export class Frame extends Pointer<CHFL_FRAME, never> {
      * The bonds are guessed using a distance-based algorithm, and then angles
      * and dihedrals are guessed from the bonds. The distance criterion uses the
      * Van der Waals radii of the atoms. If this information is missing for a
-     * specific atoms, one can use {@link addConfiguration | configuration}
-     * files to provide it.
+     * specific atom, set the atom type to a value chemfiles knows about (such
+     * as an element symbol) so that the radius can be looked up.
      *
      * ```typescript doctest
      * const frame = new chemfiles.Frame();
@@ -942,7 +1003,7 @@ export class Frame extends Pointer<CHFL_FRAME, never> {
      * frame.set('number', 3);
      * frame.set('string', 'val');
      *
-     * assert.deepEqual(frame.properties(), ['string', 'number'])
+     * assert.deepEqual(frame.properties(), ['number', 'string'])
      * frame.delete();
      * ```
      *
