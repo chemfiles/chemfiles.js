@@ -10,6 +10,29 @@ import { getValue, stackAlloc, stackAutoclean } from './stack';
 import { assert, autogrowStrBuffer, check, isUnsignedInteger } from './utils';
 
 /**
+ * A trajectory already opened by the bindings, which the {@link Trajectory}
+ * constructor wraps instead of opening a path. This is internal to the bindings.
+ *
+ * @internal
+ */
+export class AdoptedTrajectory {
+    constructor(readonly ptr: CHFL_TRAJECTORY) {}
+}
+
+/** Open the file at `path` with the given `mode` and optional `format`. */
+function openPath(path: string, mode: string, format?: string): CHFL_TRAJECTORY {
+    return stackAutoclean(() => {
+        const pathRef = stackAlloc('char*', { initial: path });
+        if (format === undefined) {
+            return lib._chfl_trajectory_open(pathRef.ptr, mode.charCodeAt(0));
+        } else {
+            const formatRef = stackAlloc('char*', { initial: format });
+            return lib._chfl_trajectory_with_format(pathRef.ptr, mode.charCodeAt(0), formatRef.ptr);
+        }
+    });
+}
+
+/**
  * A {@link Trajectory} represent a physical file, from which we can read
  * {@link Frame}.
  */
@@ -46,24 +69,16 @@ export class Trajectory extends Pointer<CHFL_TRAJECTORY, { jsPath: string }> {
      * @param mode   whether to open the file in read, write or append mode
      * @param format format to use when reading the file
      */
-    constructor(path: string, mode: string = 'r', format?: string) {
-        const ptr = stackAutoclean(() => {
-            const pathRef = stackAlloc('char*', { initial: path });
-            if (format === undefined) {
-                return lib._chfl_trajectory_open(pathRef.ptr, mode.charCodeAt(0));
-            } else {
-                const formatRef = stackAlloc('char*', { initial: format });
-                return lib._chfl_trajectory_with_format(
-                    pathRef.ptr,
-                    mode.charCodeAt(0),
-                    formatRef.ptr
-                );
-            }
-        });
+    constructor(path: string, mode?: string, format?: string);
+    /** @internal */
+    constructor(path: string | AdoptedTrajectory, mode?: string, format?: string);
+    constructor(path: string | AdoptedTrajectory, mode: string = 'r', format?: string) {
+        const ptr = path instanceof AdoptedTrajectory ? path.ptr : openPath(path, mode, format);
         super(ptr, false, 'Trajectory');
         // Store the path used to open the trajectory directly in javascript
-        // to enable the MemoryTrajectory use case (cf browser.ts)
-        this._extra.jsPath = path;
+        // to enable the MemoryTrajectory use case (cf browser.ts). An adopted
+        // trajectory has no path: its owner sets it.
+        this._extra.jsPath = typeof path === 'string' ? path : '';
     }
 
     /**

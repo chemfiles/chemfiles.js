@@ -9,7 +9,6 @@ import re
 
 IGNORED = [
     "_chfl_trajectory_close",
-    "_chfl_trajectory_memory_reader",
     "_chfl_trajectory_memory_writer",
     "_chfl_trajectory_memory_buffer",
 ]

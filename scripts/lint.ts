@@ -60,7 +60,6 @@ function usedFunctions(): Set<string> {
 /// mirrors the `IGNORED` list in `check-used-functions.py`.
 const IGNORED = new Set<string>([
     '_chfl_trajectory_close',
-    '_chfl_trajectory_memory_reader',
     '_chfl_trajectory_memory_writer',
     '_chfl_trajectory_memory_buffer',
 ]);

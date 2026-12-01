@@ -1,7 +1,9 @@
 /// <reference lib="dom" />
 
-import { FS, lib } from './misc';
-import { Trajectory } from './trajectory';
+import { CHFL_TRAJECTORY, c_char_ptr } from './libchemfiles';
+import { FS, formatsList, guessFormat, lib } from './misc';
+import { stackAlloc, stackAutoclean } from './stack';
+import { AdoptedTrajectory, Trajectory } from './trajectory';
 
 // FileReaderSync is only available in web workers, and is not part of the
 // 'dom' typings. It is only used through `typeof` checks.
@@ -15,6 +17,9 @@ const IS_NODE =
     (process as { type?: string }).type !== 'renderer';
 
 let PREFIX: string;
+// node modules, only loaded in node (the browser build does not have them)
+let NODE_FS: typeof import('fs') | undefined;
+let NODE_PATH: typeof import('path') | undefined;
 if (!IS_NODE) {
     // browsers and web workers use the in-memory filesystem
     PREFIX = '/chemfiles';
@@ -23,6 +28,10 @@ if (!IS_NODE) {
     const os = require('os');
     // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access,@typescript-eslint/no-unsafe-call
     PREFIX = os.tmpdir() as string;
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment,@typescript-eslint/no-var-requires
+    NODE_FS = require('fs');
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment,@typescript-eslint/no-var-requires
+    NODE_PATH = require('path');
 }
 
 function randomName(len: number): string {
@@ -35,10 +44,15 @@ function randomName(len: number): string {
     return result;
 }
 
-function normalizePath(path: string): string {
+/** Create the directory of the in-memory filesystem, if it does not exist. */
+function ensurePrefix(): void {
     if (!IS_NODE && !FS.analyzePath(PREFIX).exists) {
         FS.mkdir(PREFIX);
     }
+}
+
+function normalizePath(path: string): string {
+    ensurePrefix();
 
     if (path === '') {
         do {
@@ -350,20 +364,19 @@ function blobSize(blob: unknown): number {
 }
 
 /**
- * Implementation of Trajectory for reading data from memory.
+ * Base implementation of in-memory trajectories, for reading & writing files in
+ * the browser.
  *
- * The main use case for this is enabling reading & writing files in the
- * browser.
- *
- * This implementation does not use chemfiles' native in-memory I/O. Instead,
- * it relies on the Emscripten filesystem: in the browser this is using MEMFS,
- * and with node this is using temporary files.
+ * {@link MemoryWriter} relies on the Emscripten filesystem: in the browser this
+ * is using MEMFS, and with node this is using temporary files. {@link
+ * MemoryReader} uses chemfiles' native in-memory I/O when the format supports it.
  *
  * The data is copied into memory. To read large `File` or `Blob` objects
  * inside a web worker without copying them, use {@link BlobReader} instead.
  */
 class MemoryTrajectory extends Trajectory {
-    protected constructor(path: string, mode: string, format: string) {
+    /** @internal */
+    protected constructor(path: string | AdoptedTrajectory, mode: string, format?: string) {
         super(path, mode, format);
     }
 
@@ -378,8 +391,10 @@ class MemoryTrajectory extends Trajectory {
     }
 
     /**
-     * Release the memory (in browser) or drive space (in node) used by this
-     * file.
+     * Release the memory used by this trajectory. For a {@link MemoryWriter}, this
+     * closes it and removes its file from the Emscripten filesystem (MEMFS in the
+     * browser, a real file in node). For a {@link MemoryReader}, this closes it,
+     * which releases its content (see {@link MemoryReader.remove}).
      */
     public remove(): void {
         this.close();
@@ -387,10 +402,15 @@ class MemoryTrajectory extends Trajectory {
     }
 
     /**
-     * Get the path used to open this in-memory {@link Trajectory}
+     * Get the path used to open this in-memory {@link Trajectory}.
+     *
+     * For a {@link MemoryReader}, this is the `filename` given to the
+     * constructor, as given (an empty string when no filename was given). For a
+     * {@link MemoryWriter}, this is the path of the file in the Emscripten
+     * filesystem.
      *
      * ```typescript
-     * const trajectory = new chemfiles.MemoryReader('path/to/file.tng');
+     * const trajectory = new chemfiles.MemoryReader(data, '', 'path/to/file.tng');
      * assert.equal(trajectory.path, 'path/to/file.tng');
      * trajectory.close();
      * ```
@@ -404,7 +424,224 @@ class MemoryTrajectory extends Trajectory {
 }
 
 /**
+ * Names of the formats which support in-memory I/O, read from `formatsList` the
+ * first time they are needed.
+ */
+let MEMORY_FORMATS: Set<string> | undefined;
+
+/**
+ * Check if chemfiles reads `format` from memory. The format may include
+ * compression, as in `XYZ / GZ` or `XYZ/GZ`: only the name before the `/` is
+ * checked, without the surrounding spaces.
+ */
+function supportsMemoryIO(format: string): boolean {
+    if (MEMORY_FORMATS === undefined) {
+        const names = new Set<string>();
+        for (const metadata of formatsList()) {
+            if (metadata.memory) {
+                names.add(metadata.name);
+            }
+        }
+        MEMORY_FORMATS = names;
+    }
+    return MEMORY_FORMATS.has(format.split('/')[0].trim());
+}
+
+// compression extensions, as chemfiles recognizes them in `guess_format`
+const COMPRESSION_EXTENSIONS = ['.gz', '.bz2', '.xz'];
+
+/**
+ * The end of `filename` (`.cif`, or `.cif.gz` and the like) when chemfiles reads
+ * the content of the file to guess its format: this is the case for `.cif`
+ * files, since CIF and mmCIF share the extension. Returns `undefined` otherwise.
+ * This follows `guess_format` in chemfiles.
+ */
+function cifFileSuffix(filename: string): string | undefined {
+    const last = filename.lastIndexOf('.');
+    if (last === -1) {
+        return undefined;
+    }
+    if (COMPRESSION_EXTENSIONS.indexOf(filename.slice(last)) === -1) {
+        return filename.slice(last) === '.cif' ? '.cif' : undefined;
+    }
+    const dot = filename.lastIndexOf('.', last - 1);
+    if (dot === -1 || filename.slice(dot, last) !== '.cif') {
+        return undefined;
+    }
+    return filename.slice(dot);
+}
+
+/**
+ * Copy `data` into the WASM heap. The copy must stay alive until the trajectory
+ * using it is closed, and is then released with `lib._free`.
+ *
+ * `data` must not be a view of the WASM heap, since `_malloc` can grow the heap,
+ * which detaches such a view. {@link MemoryReader} copies such views first.
+ */
+function copyToWasm(data: Uint8Array): number {
+    // malloc(0) can return NULL, always allocate at least one byte
+    const ptr = lib._malloc(Math.max(data.length, 1));
+    if (ptr === 0) {
+        throw Error(`failed to allocate ${data.length} bytes in WASM memory`);
+    }
+    try {
+        // use `lib.HEAPU8` only now: the heap is replaced when the memory grows
+        lib.HEAPU8.set(data, ptr);
+    } catch (error) {
+        lib._free(ptr);
+        throw error;
+    }
+    return ptr;
+}
+
+/**
+ * Write all of `data` to the file at `path`. The stream is always closed. If
+ * writing fails, the write error is thrown, even when closing fails too.
+ */
+function writeFileExact(path: string, data: Uint8Array): void {
+    const stream = FS.open(path, 'w');
+    try {
+        let offset = 0;
+        while (offset < data.length) {
+            const written = FS.write(stream, data, offset, data.length - offset);
+            if (written <= 0) {
+                throw Error(`failed to write ${data.length} bytes to ${path}`);
+            }
+            offset += written;
+        }
+    } catch (error) {
+        // the write error is the one to report: a failing close must not hide it
+        try {
+            FS.close(stream);
+        } catch {
+            // ignored, see above
+        }
+        throw error;
+    }
+    FS.close(stream);
+}
+
+/** Remove a private file, without throwing: used when the error is reported elsewhere. */
+function releaseQuietly(file: PrivateFile): void {
+    try {
+        file.release();
+    } catch {
+        // nothing else can be done: the file is left behind
+    }
+}
+
+/**
+ * Format of `bytes`, read as the file `filename`, when the caller gives none.
+ * For `.cif` files (see {@link cifFileSuffix}), chemfiles reads the content of
+ * the file to tell CIF from mmCIF, and possibly the compression too. Reading the
+ * bytes through a private file for that is only used to detect the format: the
+ * data is then read with the detected format, through the normal path.
+ */
+function detectFormat(bytes: Uint8Array, filename: string, cifSuffix: string | undefined): string {
+    if (cifSuffix === undefined) {
+        return guessFormat(filename);
+    }
+    const file = newPrivateFile(cifSuffix);
+    try {
+        writeFileExact(file.path, bytes);
+        return guessFormat(file.path);
+    } finally {
+        releaseQuietly(file);
+    }
+}
+
+/** Open the `size` bytes at `ptr` in WASM memory, as a `format` file. */
+function openMemory(ptr: number, size: number, format: string): CHFL_TRAJECTORY {
+    // split the size into 32-bit words, as the C function takes a uint64_t. `hi`
+    // is 0 in practice, since wasm32 pointers are 32-bit; it is kept for correctness.
+    const hi = Math.floor(size / 4294967296);
+    const lo = size - hi * 4294967296;
+    return stackAutoclean(() => {
+        const formatRef = stackAlloc('char*', { initial: format });
+        return lib._chfl_trajectory_memory_reader(ptr as c_char_ptr, lo, hi, formatRef.ptr);
+    });
+}
+
+/** A file used by a single reader, in a directory of its own in node. */
+interface PrivateFile {
+    path: string;
+    // remove the file, and the directory in node
+    release: () => void;
+}
+
+/**
+ * Create a new file, which no other reader uses. The file has a random name,
+ * which ends with `suffix` (such as `.cif`): chemfiles may guess the format from
+ * it. In node, the file is in a new directory inside `PREFIX` (the temporary
+ * directory), which is removed with the file.
+ */
+function newPrivateFile(suffix: string): PrivateFile {
+    const fs = NODE_FS;
+    const nodePath = NODE_PATH;
+    if (fs !== undefined && nodePath !== undefined) {
+        const dir = fs.mkdtempSync(nodePath.join(PREFIX, 'chemfiles-'));
+        return {
+            path: `${dir}/data${suffix}`,
+            release: () => fs.rmSync(dir, { recursive: true, force: true }),
+        };
+    }
+
+    ensurePrefix();
+    let path: string;
+    do {
+        path = `${PREFIX}/${randomName(12)}${suffix}`;
+    } while (FS.analyzePath(path).exists);
+    return {
+        path,
+        release: () => {
+            if (FS.analyzePath(path).exists) {
+                FS.unlink(path);
+            }
+        },
+    };
+}
+
+/**
+ * What a {@link MemoryReader} holds, released when it is closed.
+ */
+type ReaderData =
+    // the bytes are copied in the WASM heap, and read by chemfiles from there
+    | { kind: 'memory'; ptr: number; size: number }
+    // the bytes are in a private file, for formats without in-memory I/O
+    | { kind: 'file'; file: PrivateFile };
+
+// data of the open MemoryReaders; `Pointer` prevents adding properties to them
+const READER_DATA = new WeakMap<object, ReaderData>();
+
+// private files of closed MemoryReaders which could not be removed, retried by `remove`
+const FAILED_RELEASES = new WeakMap<object, PrivateFile>();
+
+/**
+ * Release what a closed reader held. A private file which can not be removed is
+ * kept for {@link MemoryReader.remove}, which retries and throws if it still fails.
+ * This does not throw, so that it can run in a `finally` block.
+ */
+function releaseData(reader: object, data: ReaderData): void {
+    if (data.kind === 'memory') {
+        lib._free(data.ptr);
+        return;
+    }
+    try {
+        data.file.release();
+    } catch {
+        FAILED_RELEASES.set(reader, data.file);
+    }
+}
+
+/**
  * Read a memory buffer as though it were a formatted file.
+ *
+ * For formats supporting in-memory I/O, chemfiles reads the data from a copy of
+ * `data` in WASM memory, which is freed when the reader is closed. Other formats
+ * (TRR, XTC, DCD, ...) are read from a private temporary file, which is removed
+ * when the reader is closed: in the browser it is in the Emscripten filesystem,
+ * and with node it is in a new directory in the temporary directory of the
+ * system.
  *
  * The data is copied into memory before being read. Inside a web worker, use
  * {@link BlobReader} to read large `File` or `Blob` objects without copying
@@ -424,6 +661,9 @@ export class MemoryReader extends MemoryTrajectory {
      * The data might come from HTTP requests, user file upload or any other
      * sources.
      *
+     * The `filename` is not used to access any file: it is only returned by
+     * {@link MemoryReader.path}, and used to guess the format.
+     *
      * @param data      buffer containing the file content
      * @param format    format to use when reading the file
      * @param filename  name of the file that is being read
@@ -433,10 +673,98 @@ export class MemoryReader extends MemoryTrajectory {
             throw Error('Either format or filename is required to create a MemoryReader');
         }
 
-        const path = normalizePath(filename);
-        FS.writeFile(path, data);
+        // a view of the WASM heap is detached when the heap grows, which `_malloc`
+        // may do while the data is copied: copy such a view first, and read its
+        // length once. `new Uint8Array` always copies, even for a Buffer
+        const bytes = data.buffer === lib.HEAPU8.buffer ? new Uint8Array(data) : data;
+        const size = bytes.length;
 
-        super(path, 'r', format);
+        const cifSuffix = format === '' ? cifFileSuffix(filename) : undefined;
+        const chemfilesFormat = format === '' ? detectFormat(bytes, filename, cifSuffix) : format;
+
+        if (supportsMemoryIO(chemfilesFormat)) {
+            const ptr = copyToWasm(bytes);
+            try {
+                // the trajectory reads the copy, so it must be freed after it
+                const trajectory = openMemory(ptr, size, chemfilesFormat);
+                super(new AdoptedTrajectory(trajectory), 'r', chemfilesFormat);
+            } catch (error) {
+                lib._free(ptr);
+                throw error;
+            }
+            READER_DATA.set(this, { kind: 'memory', ptr, size });
+        } else {
+            const file = newPrivateFile('');
+            try {
+                writeFileExact(file.path, bytes);
+                super(file.path, 'r', chemfilesFormat);
+            } catch (error) {
+                // the original error is the one to report, not a failed cleanup
+                releaseQuietly(file);
+                throw error;
+            }
+            READER_DATA.set(this, { kind: 'file', file });
+        }
+        // `path` is the filename given by the caller, not the file opened by chemfiles
+        this._extra.jsPath = filename;
+    }
+
+    /**
+     * Get the content of the file, as an array of bytes. This is a copy of the
+     * `data` given to the constructor.
+     *
+     * This throws once the reader is closed.
+     */
+    public asUint8Array(): Uint8Array {
+        const data = READER_DATA.get(this);
+        if (data === undefined) {
+            throw Error('MemoryReader is closed, its content is not available anymore');
+        }
+        if (data.kind === 'memory') {
+            return lib.HEAPU8.slice(data.ptr, data.ptr + data.size);
+        }
+        return FS.readFile(data.file.path, { encoding: 'binary' });
+    }
+
+    /**
+     * Close this trajectory, and release the copy of the data in WASM memory, or
+     * the private file holding it: in the browser the file is in the Emscripten
+     * filesystem (MEMFS), and with node it is a real file in a new temporary
+     * directory. Calling this function multiple times is allowed.
+     */
+    public delete(): void {
+        const data = READER_DATA.get(this);
+        if (data === undefined) {
+            // already closed
+            return;
+        }
+        READER_DATA.delete(this);
+
+        try {
+            super.delete();
+        } finally {
+            releaseData(this, data);
+        }
+    }
+
+    /**
+     * Release the content of this reader: this closes the trajectory, and is
+     * safe to call after {@link MemoryReader.close}, even multiple times. If the
+     * private file could not be removed before, this tries again, and throws
+     * if it still fails.
+     */
+    public remove(): void {
+        this.close();
+        const file = FAILED_RELEASES.get(this);
+        if (file !== undefined) {
+            FAILED_RELEASES.delete(this);
+            try {
+                file.release();
+            } catch (error) {
+                FAILED_RELEASES.set(this, file);
+                throw error;
+            }
+        }
     }
 }
 

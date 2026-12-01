@@ -1,4 +1,6 @@
 {
     "extends": "./tsconfig.json",
+    // declarations marked `@internal` are not part of the public .d.ts files
+    "compilerOptions": { "stripInternal": true },
     "exclude": ["tests/", "dist/", "scripts/", "build/", "chemfiles/"],
 }
